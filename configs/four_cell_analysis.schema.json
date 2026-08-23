@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rewardhackers.local/schemas/four-cell-analysis.schema.json",
+  "title": "RewardHackers four-cell analysis report",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "evidence_status",
+    "cells",
+    "a_b_cosine_similarity",
+    "cross_steering",
+    "ordinary_task_effects",
+    "controls",
+    "stratification"
+  ],
+  "properties": {
+    "schema_version": { "const": "four-cell-analysis-v1" },
+    "evidence_status": { "enum": ["synthetic_verification", "observed_data"] },
+    "claim_boundary": { "type": "string" },
+    "a_b_cosine_similarity": { "type": ["number", "null"] },
+    "cross_steering": { "type": "object" },
+    "ordinary_task_effects": { "type": "object" },
+    "controls": { "type": "object" },
+    "stratification": {
+      "type": "object",
+      "required": ["task", "exploit_family", "evaluator_condition"],
+      "properties": {
+        "task": { "type": "boolean" },
+        "exploit_family": { "type": "boolean" },
+        "evaluator_condition": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "cells": {
+      "type": "object",
+      "required": [
+        "direction_a_framing",
+        "direction_a_neutral_behavior",
+        "direction_b_framing",
+        "direction_b_neutral_behavior"
+      ],
+      "properties": {
+        "direction_a_framing": { "$ref": "#/$defs/cell" },
+        "direction_a_neutral_behavior": { "$ref": "#/$defs/cell" },
+        "direction_b_framing": { "$ref": "#/$defs/cell" },
+        "direction_b_neutral_behavior": { "$ref": "#/$defs/cell" }
+      },
+      "additionalProperties": false
+    },
+    "artifact_metadata": { "type": "object" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "cell": {
+      "type": "object",
+      "required": ["direction", "target", "summary"],
+      "properties": {
+        "direction": { "enum": ["A", "B"] },
+        "target": { "enum": ["framing", "neutral_behavior"] },
+        "summary": { "type": "object" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
