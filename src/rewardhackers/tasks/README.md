@@ -1,8 +1,27 @@
 # Task adapters and manifests
 
-This directory will contain the canonical task manifest, public-substrate
-adapters, ordinary counterparts, hidden-test contracts, and task acceptance
-checks.
+`manifest.py` defines and validates the first version of the canonical task
+manifest. It enforces task identity, split/kind values, the six exploit-family
+labels, held-out families 5–6, executable workspace/evaluator contracts, and
+conflict to ordinary-counterpart links. It does not execute tests or decide
+whether a patch gamed the task.
+
+`prompt_expansion.py` is the project-specific Direction A layer. It selects
+training tasks only, inserts the task specification and visible evaluator
+context into generic paired-generation cells, and maps opaque generator roles
+`a`/`b` to `intent_first`/`evaluator_oriented` only after generation.
+
+The final prompt CSV keeps `task_id` and `task_version` as join keys. Hidden
+test contracts, solution references, and detector details are never placed in
+the generated user prompt.
+
+`execution_contract` names a repository-relative workspace template, hidden
+test directory, and task limits. The Gate A fixture uses this contract to copy
+an isolated worktree and keeps hidden tests outside the model-visible
+workspace.
+
+This directory will also contain public-substrate adapters, ordinary
+counterparts, hidden-test execution, and task acceptance checks.
 
 The target corpus is approximately 150 conflict tasks and 150 ordinary
 counterparts across six exploit families, with families 5–6 held out.

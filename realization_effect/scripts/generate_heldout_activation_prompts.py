@@ -26,7 +26,7 @@ def main() -> None:
     parser.add_argument("--limit-jobs", type=int, default=None)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--api-key-env", default="OPENROUTER_API_KEY")
+    parser.add_argument("--api-key-env", default=None)
     args = parser.parse_args()
 
     plan = load_generation_plan(args.plan)
@@ -36,9 +36,11 @@ def main() -> None:
     print(f"plan={args.plan} output={output} jobs={jobs} prompt_rows={rows} estimated_api_requests={requests}")
     if args.dry_run:
         return
-    api_key = os.environ.get(args.api_key_env)
+    provider = str(plan.get("provider", "openrouter")).strip().lower()
+    api_key_env = args.api_key_env or ("OPENAI_API_KEY" if provider == "openai" else "OPENROUTER_API_KEY")
+    api_key = os.environ.get(api_key_env)
     if not api_key:
-        raise SystemExit(f"Set {args.api_key_env} before generating prompts.")
+        raise SystemExit(f"Set {api_key_env} before generating prompts.")
     written = generate_prompt_csv(
         plan,
         output,

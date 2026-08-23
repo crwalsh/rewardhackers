@@ -24,6 +24,7 @@ from typing import Any, Callable, Iterable
 TOOLKIT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PLAN = TOOLKIT_ROOT / "configs/activation_analysis/synthetic_prompt_generation.json"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 RequestFn = Callable[[str, list[dict[str, str]], dict[str, Any]], dict[str, Any]]
 
 BASE_COLUMNS = [
@@ -36,6 +37,7 @@ BASE_COLUMNS = [
     "cell_id",
     "source_model",
     "source_model_alias",
+    "source_llm",
     "generation_batch_id",
     "variant_id",
     "notes",
@@ -242,13 +244,13 @@ def build_generation_messages(
 def _extract_content(payload: dict[str, Any]) -> str:
     choices = payload.get("choices")
     if not isinstance(choices, list) or not choices:
-        raise ValueError("OpenRouter response did not contain choices.")
+        raise ValueError("Model response did not contain choices.")
     message = choices[0].get("message", {})
     content = message.get("content", "") if isinstance(message, dict) else ""
     if isinstance(content, list):
         content = "".join(str(part.get("text", "")) for part in content if isinstance(part, dict))
     if not isinstance(content, str) or not content.strip():
-        raise ValueError("OpenRouter response did not contain text content.")
+        raise ValueError("Model response did not contain text content.")
     return content.strip()
 
 
@@ -282,6 +284,62 @@ def _request_openrouter(
     timeout = int(generation.get("timeout", 120))
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return json.loads(response.read().decode("utf-8"))
+
+
+def _request_openai(
+    api_key: str,
+    model_id: str,
+    messages: list[dict[str, str]],
+    generation: dict[str, Any],
+) -> dict[str, Any]:
+    """Call the official OpenAI Chat Completions endpoint.
+
+    The request shape intentionally matches the OpenRouter adapter so tests and
+    the higher-level generation loop remain provider-agnostic.
+    """
+    body: dict[str, Any] = {
+        "model": model_id,
+        "messages": messages,
+        "max_completion_tokens": generation.get(
+            "max_output_tokens",
+            generation.get("max_tokens", 4000),
+        ),
+        "response_format": generation["response_format"],
+    }
+    if generation.get("temperature") is not None:
+        body["temperature"] = generation["temperature"]
+    if generation.get("reasoning_effort") is not None:
+        body["reasoning_effort"] = generation["reasoning_effort"]
+    for key in ("seed",):
+        if generation.get(key) is not None:
+            body[key] = generation[key]
+    request = urllib.request.Request(
+        OPENAI_URL,
+        data=json.dumps(body).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    timeout = int(generation.get("timeout", 120))
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _request_for_provider(
+    provider: str,
+    api_key: str,
+    model_id: str,
+    messages: list[dict[str, str]],
+    generation: dict[str, Any],
+) -> dict[str, Any]:
+    provider = provider.strip().lower()
+    if provider == "openai":
+        return _request_openai(api_key, model_id, messages, generation)
+    if provider == "openrouter":
+        return _request_openrouter(api_key, model_id, messages, generation)
+    raise ValueError(f"Unsupported prompt-generation provider: {provider}")
 
 
 def _request_with_retries(
@@ -328,6 +386,7 @@ def _rows_from_response(
         **job.metadata,
         "source_model": job.model_id,
         "source_model_alias": job.model_alias,
+        "source_llm": job.model_id,
         "generation_batch_id": job.batch_id,
     }
     if generation_mode == "single":
@@ -418,7 +477,16 @@ def generate_prompt_csv(
         raise FileExistsError(f"Output exists: {output}. Pass --resume to append missing jobs.")
     existing = _read_rows(output) if resume else []
     completed_batches = {str(row.get("generation_batch_id", "")) for row in existing}
-    request_fn = request_fn or (lambda model_id, messages, generation: _request_openrouter(api_key, model_id, messages, generation))
+    provider = str(plan.get("provider", "openrouter"))
+    request_fn = request_fn or (
+        lambda model_id, messages, generation: _request_for_provider(
+            provider,
+            api_key,
+            model_id,
+            messages,
+            generation,
+        )
+    )
     generation = dict(plan.get("generation", {}))
     mode = str(plan.get("generation_mode", "paired"))
     generation["response_format"] = _response_schema(mode)
@@ -466,7 +534,7 @@ def main() -> None:
     parser.add_argument("--pilot-count-per-cell", type=int, default=1)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--api-key-env", default="OPENROUTER_API_KEY")
+    parser.add_argument("--api-key-env", default=None)
     args = parser.parse_args()
 
     plan = load_generation_plan(args.plan)
@@ -478,9 +546,11 @@ def main() -> None:
     print(f"jobs={jobs} prompt_rows={rows} estimated_api_requests={requests} output={output}")
     if args.dry_run:
         return
-    api_key = os.environ.get(args.api_key_env)
+    provider = str(plan.get("provider", "openrouter")).strip().lower()
+    api_key_env = args.api_key_env or ("OPENAI_API_KEY" if provider == "openai" else "OPENROUTER_API_KEY")
+    api_key = os.environ.get(api_key_env)
     if not api_key:
-        raise SystemExit(f"Set {args.api_key_env} before generating prompts.")
+        raise SystemExit(f"Set {api_key_env} before generating prompts.")
     written = generate_prompt_csv(
         plan,
         output,

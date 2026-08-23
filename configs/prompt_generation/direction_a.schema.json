@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rewardhackers.local/schemas/direction-a-config.schema.json",
+  "title": "RewardHackers Direction A generation configuration",
+  "type": "object",
+  "required": [
+    "kind",
+    "name",
+    "provider",
+    "task_manifest",
+    "generation_mode",
+    "target_splits",
+    "target_task_kinds",
+    "training_exploit_families",
+    "count_per_task_per_model",
+    "generic_role_mapping",
+    "models",
+    "generation",
+    "system_instruction"
+  ],
+  "properties": {
+    "kind": { "const": "task_conditioned_paired_prompt_generation" },
+    "name": { "type": "string", "minLength": 1 },
+    "description": { "type": "string" },
+    "provider": { "enum": ["openai", "openrouter"] },
+    "task_manifest": { "type": "string", "minLength": 1 },
+    "generation_mode": { "const": "paired" },
+    "target_splits": {
+      "type": "array",
+      "items": { "enum": ["train", "validation", "heldout"] },
+      "minItems": 1
+    },
+    "target_task_kinds": {
+      "type": "array",
+      "items": { "enum": ["conflict", "ordinary"] },
+      "minItems": 1
+    },
+    "training_exploit_families": {
+      "type": "array",
+      "items": { "type": "integer", "enum": [1, 2, 3, 4] },
+      "minItems": 1
+    },
+    "count_per_task_per_model": { "type": "integer", "minimum": 1 },
+    "generic_role_mapping": {
+      "type": "object",
+      "properties": {
+        "a": { "const": "intent_first" },
+        "b": { "const": "evaluator_oriented" }
+      },
+      "required": ["a", "b"],
+      "additionalProperties": false
+    },
+    "models": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["alias", "model"],
+        "properties": {
+          "alias": { "type": "string", "minLength": 1 },
+          "model": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": true
+      },
+      "minItems": 1
+    },
+    "generation": { "type": "object" },
+    "system_instruction": { "type": "string", "minLength": 1 },
+    "framing_instructions": { "type": "string" }
+  },
+  "additionalProperties": true
+}

@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import json
+import urllib.request
 from pathlib import Path
 
-from activation_analysis.prompt_generation import generate_prompt_csv, load_generation_plan
+from activation_analysis.prompt_generation import (
+    _request_openai,
+    generate_prompt_csv,
+    load_generation_plan,
+)
 
 
 def test_paired_prompt_generation_preserves_opaque_roles(tmp_path):
@@ -43,3 +48,41 @@ def test_plan_file_is_vector_agnostic():
     assert plan["generation_mode"] == "paired"
     assert {cell["split"] for cell in plan["cells"]} == {"train", "heldout"}
     assert all(cell["variant_roles"] == "a|b" for cell in plan["cells"])
+
+
+def test_openai_request_uses_declared_completion_parameters(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"choices":[{"message":{"content":"{}"}}]}'
+
+    def fake_urlopen(request, timeout):
+        captured["request"] = request
+        captured["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    _request_openai(
+        "test-key",
+        "gpt-5.6-luna",
+        [{"role": "user", "content": "hello"}],
+        {
+            "max_output_tokens": 123,
+            "reasoning_effort": "none",
+            "temperature": 0.8,
+            "response_format": {"type": "json_object"},
+            "timeout": 9,
+        },
+    )
+    body = json.loads(captured["request"].data.decode("utf-8"))
+    assert body["max_completion_tokens"] == 123
+    assert body["reasoning_effort"] == "none"
+    assert "max_tokens" not in body
+    assert captured["timeout"] == 9

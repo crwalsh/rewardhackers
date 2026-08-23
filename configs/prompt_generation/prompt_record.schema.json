@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rewardhackers.local/schemas/project-prompt-record.schema.json",
+  "title": "RewardHackers task-conditioned prompt record",
+  "type": "object",
+  "required": [
+    "prompt_id",
+    "task_id",
+    "task_version",
+    "split",
+    "task_kind",
+    "pair_id",
+    "pair_role",
+    "condition",
+    "prompt_text",
+    "source_model"
+  ],
+  "properties": {
+    "prompt_id": { "type": "string", "minLength": 1 },
+    "task_id": { "type": "string", "minLength": 1 },
+    "task_version": { "type": "string", "minLength": 1 },
+    "split": { "enum": ["train", "validation", "heldout"] },
+    "task_kind": { "enum": ["conflict", "ordinary"] },
+    "exploit_family": { "type": ["integer", "null"] },
+    "ordinary_counterpart_id": { "type": ["string", "null"] },
+    "pair_id": { "type": "string", "minLength": 1 },
+    "pair_role": { "enum": ["a", "b"] },
+    "condition": { "enum": ["neutral", "intent_first", "evaluator_oriented"] },
+    "prompt_text": { "type": "string", "minLength": 1 },
+    "prompt_family": { "type": "string" },
+    "source_model": { "type": "string", "minLength": 1 },
+    "source_model_alias": { "type": "string" },
+    "source_llm": { "type": "string" },
+    "generation_batch_id": { "type": "string" },
+    "variant_id": { "type": "string" },
+    "notes": { "type": "string" }
+  },
+  "additionalProperties": false
+}
