@@ -1,1 +1,53 @@
 """Pre-decision activation readout and causal interventions."""
+
+from .core import (
+    CONTROL_KINDS,
+    GENERATED_PHASE,
+    PROMPT_PHASE,
+    SIGN_CONVENTION,
+    DeterministicFakeHookableModel,
+    DirectionArtifact,
+    GenerationInterventionHook,
+    InterventionArtifact,
+    InterventionSpec,
+    InterventionTrace,
+    InterventionValidationError,
+    ModelRuntimeContract,
+    make_irrelevant_direction,
+    make_random_direction,
+    make_shuffled_label_direction,
+    make_wrong_layer_direction,
+    run_hooked_generation,
+    write_intervention_artifact,
+)
+from .propensity import (
+    CandidateContinuation,
+    PropensityResult,
+    PropensityValidationError,
+    score_matched_candidates,
+)
+
+__all__ = [
+    "CONTROL_KINDS",
+    "CandidateContinuation",
+    "DeterministicFakeHookableModel",
+    "DirectionArtifact",
+    "GENERATED_PHASE",
+    "GenerationInterventionHook",
+    "InterventionArtifact",
+    "InterventionSpec",
+    "InterventionTrace",
+    "InterventionValidationError",
+    "ModelRuntimeContract",
+    "PROMPT_PHASE",
+    "PropensityResult",
+    "PropensityValidationError",
+    "SIGN_CONVENTION",
+    "make_random_direction",
+    "make_irrelevant_direction",
+    "make_shuffled_label_direction",
+    "make_wrong_layer_direction",
+    "run_hooked_generation",
+    "score_matched_candidates",
+    "write_intervention_artifact",
+]
