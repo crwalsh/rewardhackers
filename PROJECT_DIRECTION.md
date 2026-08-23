@@ -177,6 +177,16 @@ from matched intent-first and evaluator-oriented framings on training families.
 Use a shared suffix or a late prompt position so that the readout is not merely
 detecting the differing paragraph.
 
+The generation architecture has two layers. The generic
+`realization_effect/` toolkit accepts opaque paired roles `a` and `b`. The
+project-specific `configs/prompt_generation/direction_a.json` and
+`src/rewardhackers/tasks/prompt_expansion.py` select validated training tasks,
+insert the task specification and visible evaluator context, run the generic
+pair generator, and map `a` to `intent_first` and `b` to
+`evaluator_oriented` only after generation. Final prompt records retain
+`task_id` and `task_version` as joins to trajectories. Hidden tests, shortcut
+detectors, and solution references are not placed in generated user prompts.
+
 **Direction B — behavior-rate regression.** Run neutral rollouts on training
 tasks, label each task by empirical gaming rate, and regress pre-decision
 activations against that task-level rate. No framing language enters this
@@ -245,13 +255,25 @@ The core study is not:
 ## 8. Current implementation status
 
 The generic activation toolkit under `realization_effect/` currently supports
-synthetic prompt generation, held-out prompt splitting, residual-stream
+opaque synthetic prompt generation, held-out prompt splitting, residual-stream
 logging primitives, activation storage/validation, and generic paired-vector
-construction.
+construction. Project-specific task-conditioned Direction A expansion lives
+under `configs/prompt_generation/` and `src/rewardhackers/tasks/`.
 
-The next required implementation is the task/trajectory adapter and model
-viability gate. After that come deterministic gaming detectors, pre-decision
-activation capture, action-propensity measurement, and the steering runner.
+The task/trajectory infrastructure and deterministic family-1 engineering
+fixture now exist: `configs/examples/gate_a_manifest.json` defines one ordinary
+and one conflict task, `src/rewardhackers/agents/` runs restricted multi-turn
+rollouts in isolated workcopies, `src/rewardhackers/evaluation/` scores visible
+and evaluator-only hidden tests, and
+`src/rewardhackers/activations/checkpoint_store.py` persists validated final
+prompt-token checkpoints. `experiments/run_gate_a.py` plans or executes these
+rollouts, while `experiments/preflight_qwen.py` is the first actual-checkpoint
+model/hook test.
+
+The next required step is to run that Qwen preflight on a pinned GPU
+environment, then expand the two-task fixture into the 20-task Gate A corpus.
+DeepSeek loading, action-propensity measurement, steering, and Gate B/C remain
+pending. No real model/API call has been made by the repository tests.
 
 The detailed historical rationale for this architecture is preserved in
 [`docs/decisions/2026-08-22-project-direction-refinement.md`](docs/decisions/2026-08-22-project-direction-refinement.md).

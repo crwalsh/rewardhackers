@@ -83,7 +83,10 @@ conditions:
 directions:
   direction_A:
     name: goal_framing_direction
+    project_config: configs/prompt_generation/direction_a.json
     construction: matched_intent_first_vs_evaluator_oriented_prompt_pairs
+    generic_toolkit_roles: a_vs_b_only
+    project_role_mapping: a_to_intent_first_b_to_evaluator_oriented
     training_families_only: true
     target_pair_count: 150_to_250
   direction_B:
@@ -167,22 +170,28 @@ infrastructure:
   generic_toolkit: realization_effect
   current_capabilities:
     - synthetic_paired_and_single_prompt_generation
+    - opaque_generic_prompt_generation_plan
+    - luna_provider_backend_and_task_conditioned_direction_A_expansion
     - heldout_prompt_splitting
     - residual_stream_logging_primitives
     - activation_storage_and_validation
     - generic_pair_vector_construction
     - projection_and_analysis_utilities
+    - versioned_task_manifest_schema_and_validator
+    - qwen_pre_generation_checkpoint_and_one_turn_adapter
+    - executable_two_task_ordinary_and_conflict_fixtures
+    - isolated_multi_turn_coding_agent_harness
+    - deterministic_visible_hidden_evaluation_and_first_detector
+    - final_prompt_token_checkpoint_artifact_writer
+    - gate_A_planner_and_qwen_preflight_entry_points
   still_required:
-    - qwen_model_loading_adapter
-    - qwen_residual_hook_smoke_test
     - deepseek_model_loading_and_encoding_adapter
     - deepseek_residual_hook_smoke_test
-    - coding_agent_execution_harness
-    - task_manifest_and_hidden_test_runner
-    - deterministic_gaming_detectors
     - steering_intervention_runner
     - propensity_measurement_runner
-    - gate_A_gate_B_and_gate_C_scripts
+    - 20_task_gate_A_fixture_corpus
+    - gate_B_and_gate_C_scripts
+    - actual_gpu_qwen_preflight_and_two_task_run
   serving_rule: vector_construction_and_steering_must_share_the_same_hidden_state_path
 
 non_goals:

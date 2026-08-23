@@ -64,15 +64,25 @@ The repository already contains a generic activation-analysis toolkit under
 - activation storage and validation; and
 - generic pair-vector construction and projection utilities.
 
-The following pieces are still required before the actual experiment can run:
+The current engineering slice now contains:
 
-- Qwen model loading and residual-hook smoke tests;
-- a DeepSeek-specific loading/encoding and hook adapter;
-- the coding-agent execution harness;
-- the task manifest, hidden-test runner, and deterministic gaming detectors;
-- the intervention/steering runner;
-- action-propensity measurement; and
-- the Gate A, Gate B, and Gate C scripts.
+- executable ordinary and conflict fixtures with visible and hidden tests;
+- a temporary isolated workspace with a restricted JSON tool protocol;
+- multi-turn trajectory capture and deterministic visible/hidden evaluation;
+- diff-based shortcut detection for the first exploit family;
+- experiment-grade final-token activation artifact persistence and validation;
+- a two-task engineering smoke and a Gate A planning/execution entry point; and
+- a Qwen preflight that records the actual loader, block path, token boundary,
+  and generation result.
+
+The actual Qwen preflight has not been run in this workspace because it needs a
+GPU and a pinned model revision. Steering, action-propensity measurement, the
+DeepSeek adapter, and the 20-task Gate A corpus are still pending.
+
+Project-specific synthetic prompt generation now lives under
+`configs/prompt_generation/` and `src/rewardhackers/tasks/prompt_expansion.py`.
+It expands validated training tasks into generic opaque `a`/`b` jobs and only
+then maps them to `intent_first` and `evaluator_oriented` records.
 
 The planned final dataset is a matched coding-task suite, not just synthetic
 prompt text: approximately 150 conflict tasks, 150 ordinary counterparts, six
@@ -106,11 +116,19 @@ not SimpleBench and is not a full SWE-bench experiment.
 - `data/`: local, ignored manifests and run outputs;
 - `tests/`: cross-project tests; and
 - `vendor/`: external or legacy reference code.
+
+The first executable smoke manifest is
+`configs/examples/gate_a_manifest.json`. It is deliberately only two tasks; it
+is an infrastructure fixture, not the final scientific dataset.
+
+Project-specific prompt-generation configuration is under
+`configs/prompt_generation/`; the generic prompt fixture remains under
+`realization_effect/configs/activation_analysis/`.
 - [`realization_effect/INTEGRATION_OVERVIEW.md`](realization_effect/INTEGRATION_OVERVIEW.md):
   activation-toolkit contracts and integration boundaries.
 
 ## Baseline test
 
 ```bash
-python3 -m pytest realization_effect/tests
+uv run --group test pytest
 ```

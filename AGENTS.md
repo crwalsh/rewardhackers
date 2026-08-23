@@ -145,6 +145,12 @@ toolkit. Keep it agnostic to the semantic type of vector. Do not reintroduce
 casino-specific labels, realization-specific assumptions, or hard-coded target
 model semantics into its generic primitives.
 
+For synthetic prompts, preserve the boundary between the generic toolkit and
+the project layer: use opaque `a`/`b` roles inside `realization_effect/`, and
+put task-conditioned Direction A selection, task IDs, and the mapping to
+`intent_first`/`evaluator_oriented` under `configs/prompt_generation/` and
+`src/rewardhackers/tasks/`.
+
 ## Code-change workflow
 
 1. Inspect the worktree before editing and preserve unrelated user changes.
@@ -163,21 +169,39 @@ model semantics into its generic primitives.
 
 ## Current verification commands
 
-For the existing generic activation toolkit, the baseline test command is:
+For the existing generic activation toolkit and project code, the baseline test command is:
 
 ```bash
-python3 -m pytest realization_effect/tests
+uv run --group test pytest
 ```
 
-When adding model adapters or agent-harness code, add a smoke test that proves
-the following on a tiny fixture before attempting a long run:
+The two-task engineering smoke is executable without a model download:
+
+```bash
+uv run python experiments/run_gate_a.py --limit-tasks 2
+uv run --group test pytest tests/test_harness.py
+```
+
+The first real model check must be run on the target GPU with an explicit
+revision:
+
+```bash
+uv run --group model python experiments/preflight_qwen.py \
+  --revision <pinned-huggingface-revision>
+```
+
+The preflight must prove all of the following before a long run:
 
 - model loads with the selected serving path;
-- the intended residual stream is captured at the declared position;
+- the intended residual stream is captured at the final prompt token;
+- the model's actual block path and loader are recorded;
 - generation still works with logging enabled;
 - a saved activation artifact passes validation; and
 - the intervention path changes the intended hidden state without corrupting
   output shape or termination.
+
+The final intervention item is still pending; the current Gate A runner covers
+the first four items through the harness and activation artifact writer.
 
 ## Completion standard
 

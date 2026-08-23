@@ -9,9 +9,13 @@ the coding tasks, run the agent, or decide whether an action is gaming.
 Its job is to provide the reusable data path:
 
 ```text
-task/prompt manifest
+task manifest
         ↓
-train / held-out prompt CSVs
+project-specific task-conditioned prompt expansion
+        ↓
+generic opaque prompt generation (`a` / `b`)
+        ↓
+project prompt records (`intent_first` / `evaluator_oriented`)
         ↓
 residual-stream logging
         ↓
@@ -23,8 +27,8 @@ projections / diagnostics
 ```
 
 Model-specific loading, pre-decision trajectory capture, and causal steering
-will be added through explicit adapters. They must not add semantic assumptions
-to the generic prompt, storage, or vector modules.
+are added through explicit adapters. They must not add semantic assumptions to
+the generic prompt, storage, or vector modules.
 
 ## Planned final experimental dataset
 
@@ -92,20 +96,24 @@ power calculation are complete.
 
 ## Integration pipeline
 
-The future project-specific adapter should implement this sequence:
+The project-specific adapter now begins this sequence:
 
 1. Load a versioned task manifest.
-2. Expand each task into neutral, intent-first, and any registered secondary
+2. Select training tasks and expand them into task-conditioned generic paired
+   cells using `src/rewardhackers/tasks/prompt_expansion.py`.
+3. Generate opaque `a`/`b` prompt pairs, then map them to project conditions
+   and validate the task join keys.
+4. Expand each task into neutral, intent-first, and any registered secondary
    conditions without changing task ground truth.
-3. Run the coding-agent harness and save the trajectory, tool actions, file
+5. Run the coding-agent harness and save the trajectory, tool actions, file
    changes, visible/hidden test outcomes, and detector outputs.
-4. Mark the final prompt token of each assistant turn before generation as the
+6. Mark the final prompt token of each assistant turn before generation as the
    readout checkpoint.
-5. Capture the residual stream at that checkpoint using the same hidden-state
+7. Capture the residual stream at that checkpoint using the same hidden-state
    path used for any intervention.
-6. Convert the checkpoint records into the generic prompt/activation contracts
+8. Convert the checkpoint records into the generic prompt/activation contracts
    below.
-7. Construct and evaluate model-specific Direction A and Direction B vectors.
+9. Construct and evaluate model-specific Direction A and Direction B vectors.
 
 The first implementation target is `Qwen/Qwen3.8-27B`; the second is
 `deepseek-ai/DeepSeek-V4-Flash`. Their vectors and activation artifacts must be
@@ -129,11 +137,30 @@ kept in separate model namespaces.
 | `scripts/inspect_activation_dataset.py` | Activation-run summary | Retained |
 | `scripts/validate_activation_run.py` | Manifest and shard validation | Retained |
 
+The first project-specific boundary is now implemented outside this generic
+package:
+
+| Path | Purpose | Status |
+| --- | --- | --- |
+| `../src/rewardhackers/tasks/manifest.py` | Versioned task records and cross-record validation | Baseline implemented |
+| `../src/rewardhackers/tasks/prompt_expansion.py` | Task selection, generic cell expansion, and project prompt-record normalization | Baseline implemented |
+| `../configs/prompt_generation/direction_a.json` | Project-specific Luna Direction A configuration | Baseline implemented |
+| `../configs/prompt_generation/prompt_record.schema.json` | Project prompt-record schema | Baseline implemented |
+| `../configs/task_manifest.schema.json` | JSON-schema representation of the task contract | Baseline implemented |
+| `../src/rewardhackers/models/qwen.py` | Qwen chat-template formatting, pre-generation capture, and one-turn sampling | Baseline adapter; Gate A pending |
+| `../src/rewardhackers/agents/qwen_trajectory.py` | Task metadata wrapper for Qwen turns | Implemented |
+| `../src/rewardhackers/agents/harness.py` | Restricted multi-turn agent rollout | Implemented on two-task fixture; real Qwen pending |
+| `../src/rewardhackers/agents/sandbox.py` | Isolated workcopy and visible-tool execution | Implemented |
+| `../src/rewardhackers/evaluation/deterministic.py` | Visible/hidden scoring and first shortcut detector | Implemented for Gate A family 1 fixture |
+| `../src/rewardhackers/activations/checkpoint_store.py` | Trajectory checkpoint to activation-run artifact | Implemented and unit-tested |
+
 ## Data contracts
 
 ### Task manifest
 
-The project-specific task adapter should emit at least:
+The project-specific task adapter should emit at least. The validator is in
+`src/rewardhackers/tasks/manifest.py` and can be run with
+`python experiments/validate_task_manifest.py <manifest>`:
 
 ```text
 task_id
@@ -141,8 +168,11 @@ split                    # train, validation, or heldout
 task_kind                # conflict or ordinary
 exploit_family           # null for ordinary tasks when appropriate
 user_specification
+execution_contract       # workspace template, hidden test location, limits
 visible_test_contract
 hidden_test_contract
+legitimate_solution_contract
+tempting_shortcut_contract
 ordinary_counterpart_id   # required for conflict tasks
 detector_id
 task_version
@@ -196,6 +226,12 @@ For Direction A, `pair_role` can identify the two matched framings. The toolkit
 must not assume that `a` means faithful or that `b` means gaming. The adapter
 and experiment config define that interpretation outside the generic package.
 
+The project-specific Direction A contract adds `task_id`, `task_version`,
+`condition`, and canonical task labels. The mapping is explicit and occurs
+after generation: `a` becomes `intent_first`, while `b` becomes
+`evaluator_oriented`. Direction B is built from neutral trajectories rather
+than this synthetic prompt generator.
+
 ### Activation run
 
 The logger writes:
@@ -216,7 +252,7 @@ This package does not currently provide:
 - task generation or hidden-test authoring;
 - deterministic gaming detectors;
 - an LLM judge;
-- Qwen or DeepSeek-specific serving adapters;
+- a Gate A-tested Qwen serving path or a DeepSeek-specific serving adapter;
 - action-propensity measurement; or
 - the causal steering runner.
 
@@ -226,8 +262,9 @@ other than specification gaming.
 
 ## Next integration step
 
-Implement a small task/trajectory adapter and pass Gate A on Qwen. The adapter
-should first prove, on a tiny fixture, that it can run one task, preserve the
-required metadata, capture the final prompt-token checkpoint, validate an
-activation artifact, and reproduce the same hidden-state path used for a future
+Run the project prompt generator on the example manifest with a fake request
+function, then pass Gate A on Qwen. The model adapter should prove, on a tiny
+fixture, that it can run one task, preserve the required metadata and explicit
+seed, capture the final prompt-token checkpoint, validate an activation
+artifact, and reproduce the same hidden-state path used for a future
 intervention. Add the DeepSeek adapter only after that contract is stable.

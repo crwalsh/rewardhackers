@@ -46,5 +46,7 @@ prompt CSV exists, `log_residual_streams.py` captures selected layers and
 `build_activation_vectors.py` constructs generic paired contrasts.
 
 The activation logger requires the optional `torch` and `transformers`
-dependencies. Prompt generation uses the standard library HTTP client and an
-OpenRouter-compatible API key.
+dependencies. Prompt generation uses the standard library HTTP client. The
+plan inside this directory is intentionally generic and uses opaque `a`/`b`
+roles. The project-specific Luna plan and task-conditioned expansion live in
+`../configs/prompt_generation/` and `../src/rewardhackers/tasks/`.
