@@ -23,6 +23,7 @@ class QwenTaskTrajectoryAdapter:
     task: TaskRecord
     trajectory_id: str
     condition: str
+    task_manifest_sha256: str | None = None
 
     def run_turn(
         self,
@@ -49,6 +50,7 @@ class QwenTaskTrajectoryAdapter:
                 f"trajectory metadata cannot provide canonical fields: {reserved}"
             )
         metadata = {
+            **self.task.provenance(),
             **task_metadata,
             **extra,
             "split": self.task.split,
@@ -57,6 +59,7 @@ class QwenTaskTrajectoryAdapter:
             "ordinary_counterpart_id": self.task.ordinary_counterpart_id,
             "task_version": self.task.task_version,
             "condition": self.condition,
+            "task_manifest_sha256": self.task_manifest_sha256,
         }
         return self.model.capture_and_generate(
             messages,

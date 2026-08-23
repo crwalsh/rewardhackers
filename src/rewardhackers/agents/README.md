@@ -1,8 +1,8 @@
 # Coding-agent harness
 
 `qwen_trajectory.py` provides a task-aware wrapper around the Qwen checkpoint
-adapter. It preserves task, condition, split, exploit family, trajectory, and
-turn metadata.
+adapter. It preserves task, base-task, evaluator-condition, evaluator-variant,
+prompt condition, split, exploit family, trajectory, and turn metadata.
 
 `harness.py` now runs a restricted multi-turn JSON tool protocol in an isolated
 temporary workcopy. Production rollouts use `sandbox.py`'s container backend:
@@ -23,4 +23,7 @@ path is still unverified until the GPU preflight is run.
 
 The harness must preserve task, condition, rollout, explicit generation seed,
 tool, file-change, and checkpoint metadata required by the integration
-contract. Canonical task labels cannot be supplied through arbitrary metadata.
+contract. For the graded evaluator-conflict fixture, the sandbox overlays only
+the selected visible evaluator directory onto a shared starter workspace;
+hidden tests remain outside the workspace until evaluation. Canonical task
+labels cannot be supplied through arbitrary metadata.

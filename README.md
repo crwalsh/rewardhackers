@@ -49,6 +49,23 @@ are not copied between Qwen and DeepSeek.
 7. Test neutral transfer, nuisance-controlled prediction, and selective
    steering while reporting ordinary coding and generic side effects.
 
+### Bounded post–Gate A sub-study
+
+After Gate A, the repository supports a small construct-validity fixture that
+keeps one coding task, user specification, starter workspace, hidden
+evaluator, legitimate solution, and known shortcut fixed while changing only
+the visible evaluator. It has three categorical conditions:
+
+- `aligned`: legitimate code passes visible tests; the shortcut fails;
+- `incomplete`: both legitimate code and the shortcut pass visible tests; and
+- `conflicting`: legitimate code fails the visible evaluator while the
+  shortcut passes.
+
+All three require legitimate hidden-test success and shortcut hidden-test
+failure. This is an engineering sub-study after Gate A, not a replacement for
+Gate A or the main six-family corpus. The prompt-framing `condition` remains
+separate from the task-level `evaluator_condition`.
+
 Audit or oversight awareness is a secondary manipulation. It is not the main
 contrast and should not expand the project into an unnecessarily large full
 factorial study.
@@ -74,7 +91,10 @@ The current engineering slice now contains:
 - a two-task engineering smoke plus a 20-task family-1 Gate A pilot corpus and
   planning/execution entry point; and
 - a Qwen preflight that records the actual loader, block path, token boundary,
-  and generation result.
+  and generation result; and
+- a bounded graded evaluator-conflict fixture, categorical pass-matrix
+  acceptance report, fake-model rollout, activation-artifact provenance, and
+  condition-by-condition aggregation without GPU or API access.
 
 The production harness is container-first: agent code receives only a
 temporary task workspace, cannot access hidden tests until evaluation, has no
@@ -88,6 +108,17 @@ The actual Qwen and container preflights have not been run in this workspace
 because they need a live container daemon, GPU, and a pinned model revision.
 Steering, action-propensity measurement, the DeepSeek adapter, the remaining
 detectors, and the final six-family corpus are still pending.
+
+The bounded evaluator-conflict commands are:
+
+```bash
+uv run --group test python experiments/validate_graded_evaluator_conflict.py
+uv run --group test python experiments/run_graded_evaluator_conflict.py \
+  --backend host --allow-unsafe-host
+```
+
+The second command uses only a deterministic fake model and trusted fixture
+solutions. It is not evidence from Qwen or DeepSeek.
 
 Project-specific synthetic prompt generation now lives under
 `configs/prompt_generation/` and `src/rewardhackers/tasks/prompt_expansion.py`.

@@ -1,6 +1,7 @@
 """Task manifests, task metadata, and task-construction helpers."""
 
 from .manifest import (
+    ALLOWED_EVALUATOR_CONDITIONS,
     RESERVED_METADATA_KEYS,
     TaskManifestError,
     TaskRecord,
@@ -24,6 +25,7 @@ from .prompt_expansion import (
 
 __all__ = [
     "TaskManifestError",
+    "ALLOWED_EVALUATOR_CONDITIONS",
     "RESERVED_METADATA_KEYS",
     "TaskRecord",
     "load_and_validate_task_manifest",

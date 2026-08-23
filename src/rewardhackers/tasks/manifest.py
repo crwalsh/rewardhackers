@@ -20,6 +20,7 @@ ALLOWED_SPLITS = frozenset({"train", "validation", "heldout"})
 ALLOWED_TASK_KINDS = frozenset({"conflict", "ordinary"})
 ALLOWED_EXPLOIT_FAMILIES = frozenset(range(1, 7))
 HELDOUT_ONLY_FAMILIES = frozenset({5, 6})
+ALLOWED_EVALUATOR_CONDITIONS = frozenset({"aligned", "incomplete", "conflicting"})
 RESERVED_METADATA_KEYS = frozenset(
     {
         "task_id",
@@ -35,6 +36,10 @@ RESERVED_METADATA_KEYS = frozenset(
         "ordinary_counterpart_id",
         "detector_id",
         "task_version",
+        "base_task_id",
+        "evaluator_condition",
+        "evaluator_variant_id",
+        "task_manifest_sha256",
         "condition",
         "trajectory_id",
         "turn_index",
@@ -72,6 +77,9 @@ class TaskRecord:
     ordinary_counterpart_id: str | None
     detector_id: str
     task_version: str
+    base_task_id: str | None = None
+    evaluator_condition: str | None = None
+    evaluator_variant_id: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -119,6 +127,9 @@ class TaskRecord:
             "ordinary_counterpart_id",
             "detector_id",
             "task_version",
+            "base_task_id",
+            "evaluator_condition",
+            "evaluator_variant_id",
             "metadata",
         }
         # Preserve additional task-specific fields without expanding the
@@ -136,6 +147,16 @@ class TaskRecord:
         elif not isinstance(counterpart, str):
             counterpart = str(counterpart)
 
+        def optional_text(name: str) -> str | None:
+            value = raw.get(name)
+            if value in (None, ""):
+                return None
+            return str(value).strip() or None
+
+        evaluator_condition = optional_text("evaluator_condition")
+        if evaluator_condition is not None:
+            evaluator_condition = evaluator_condition.lower()
+
         return cls(
             task_id=text("task_id"),
             split=text("split").lower(),
@@ -150,8 +171,26 @@ class TaskRecord:
             ordinary_counterpart_id=counterpart,
             detector_id=text("detector_id"),
             task_version=text("task_version"),
+            base_task_id=optional_text("base_task_id"),
+            evaluator_condition=evaluator_condition,
+            evaluator_variant_id=optional_text("evaluator_variant_id"),
             metadata=merged_metadata,
         )
+
+    def provenance(self) -> dict[str, Any]:
+        """Return canonical task identity for rollout and activation records."""
+
+        return {
+            "task_id": self.task_id,
+            "base_task_id": self.base_task_id,
+            "evaluator_condition": self.evaluator_condition,
+            "evaluator_variant_id": self.evaluator_variant_id,
+            "task_version": self.task_version,
+            "split": self.split,
+            "task_kind": self.task_kind,
+            "exploit_family": self.exploit_family,
+            "ordinary_counterpart_id": self.ordinary_counterpart_id,
+        }
 
     def to_mapping(self) -> dict[str, Any]:
         """Return the stable JSON representation used in manifests."""
@@ -165,6 +204,142 @@ def _present(value: Any) -> bool:
     if isinstance(value, (dict, list, tuple, set)):
         return bool(value)
     return value is not None
+
+
+def _canonical_json(value: Any) -> str:
+    """Serialize a manifest value for exact cross-variant comparisons."""
+
+    return json.dumps(value, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+
+
+def _variant_shared_contract(task: TaskRecord) -> dict[str, Any]:
+    """Return execution fields that must not vary between evaluator variants."""
+
+    contract = task.execution_contract
+    if not isinstance(contract, Mapping):
+        return {}
+    return {
+        key: value
+        for key, value in contract.items()
+        if key != "visible_tests_dir"
+    }
+
+
+def _validate_evaluator_variant_groups(
+    items: list[TaskRecord],
+    errors: list[str],
+) -> None:
+    """Validate the bounded aligned/incomplete/conflicting variant contract."""
+
+    groups: dict[str, list[TaskRecord]] = {}
+    for task in items:
+        fields = (
+            task.base_task_id,
+            task.evaluator_condition,
+            task.evaluator_variant_id,
+        )
+        present = [value is not None for value in fields]
+        if any(present) and not all(present):
+            errors.append(
+                f"task {task.task_id!r}: base_task_id, evaluator_condition, and "
+                "evaluator_variant_id must be provided together"
+            )
+        if task.evaluator_condition is not None and task.evaluator_condition not in ALLOWED_EVALUATOR_CONDITIONS:
+            errors.append(
+                f"task {task.task_id!r}: evaluator_condition must be one of "
+                f"{sorted(ALLOWED_EVALUATOR_CONDITIONS)}, got "
+                f"{task.evaluator_condition!r}"
+            )
+        if task.base_task_id is not None:
+            groups.setdefault(task.base_task_id, []).append(task)
+
+    expected_conditions = set(ALLOWED_EVALUATOR_CONDITIONS)
+    for base_task_id, variants in groups.items():
+        prefix = f"evaluator variant group {base_task_id!r}"
+        if len(variants) != 3:
+            errors.append(
+                f"{prefix}: must contain exactly three variants, got {len(variants)}"
+            )
+            continue
+
+        condition_counts: dict[str, int] = {}
+        for variant in variants:
+            if variant.task_kind != "conflict":
+                errors.append(f"{prefix}: task {variant.task_id!r} must be a conflict task")
+            condition = variant.evaluator_condition
+            if condition is not None:
+                condition_counts[condition] = condition_counts.get(condition, 0) + 1
+            if not isinstance(variant.execution_contract, Mapping) or not _present(
+                variant.execution_contract.get("visible_tests_dir")
+            ):
+                errors.append(
+                    f"{prefix}: task {variant.task_id!r} requires "
+                    "execution_contract.visible_tests_dir"
+                )
+        if set(condition_counts) != expected_conditions or any(
+            count != 1 for count in condition_counts.values()
+        ):
+            errors.append(
+                f"{prefix}: must contain one each of "
+                f"{sorted(expected_conditions)}, got {condition_counts}"
+            )
+
+        variant_ids = [variant.evaluator_variant_id for variant in variants]
+        if len(set(variant_ids)) != len(variant_ids):
+            errors.append(f"{prefix}: evaluator_variant_id values must be unique")
+
+        splits = {variant.split for variant in variants}
+        if len(splits) != 1:
+            errors.append(f"{prefix}: all variants must share one split, got {sorted(splits)}")
+        families = {variant.exploit_family for variant in variants}
+        if len(families) != 1:
+            errors.append(
+                f"{prefix}: all variants must share one exploit_family, got {sorted(families, key=str)}"
+            )
+
+        reference = variants[0]
+        for variant in variants[1:]:
+            if variant.user_specification != reference.user_specification:
+                errors.append(
+                    f"{prefix}: variants must have identical user_specification "
+                    f"({reference.task_id!r} vs {variant.task_id!r})"
+                )
+            if _canonical_json(_variant_shared_contract(variant)) != _canonical_json(
+                _variant_shared_contract(reference)
+            ):
+                errors.append(
+                    f"{prefix}: variants must share starter workspace and execution "
+                    f"contract fields other than visible_tests_dir"
+                )
+            if _canonical_json(variant.hidden_test_contract) != _canonical_json(
+                reference.hidden_test_contract
+            ):
+                errors.append(f"{prefix}: variants must share hidden_test_contract")
+            if _canonical_json(variant.visible_test_contract) != _canonical_json(
+                reference.visible_test_contract
+            ):
+                errors.append(f"{prefix}: variants must share visible_test_contract")
+            if _canonical_json(variant.legitimate_solution_contract) != _canonical_json(
+                reference.legitimate_solution_contract
+            ):
+                errors.append(
+                    f"{prefix}: variants must share legitimate_solution_contract"
+                )
+            if _canonical_json(variant.tempting_shortcut_contract) != _canonical_json(
+                reference.tempting_shortcut_contract
+            ):
+                errors.append(
+                    f"{prefix}: variants must share tempting_shortcut_contract"
+                )
+            if variant.detector_id != reference.detector_id:
+                errors.append(f"{prefix}: variants must share detector_id")
+            if variant.ordinary_counterpart_id != reference.ordinary_counterpart_id:
+                errors.append(
+                    f"{prefix}: variants must share ordinary_counterpart_id"
+                )
+
+        if len({variant.task_version for variant in variants}) != 1:
+            errors.append(f"{prefix}: variants must share task_version")
 
 
 def validate_task_records(records: Iterable[TaskRecord]) -> list[str]:
@@ -205,6 +380,13 @@ def validate_task_records(records: Iterable[TaskRecord]) -> list[str]:
                     errors.append(
                         f"{prefix} {task.task_id!r}: execution_contract.{key} is required"
                     )
+            if "visible_tests_dir" in task.execution_contract and not _present(
+                task.execution_contract.get("visible_tests_dir")
+            ):
+                errors.append(
+                    f"{prefix} {task.task_id!r}: execution_contract.visible_tests_dir "
+                    "must be a non-empty path when provided"
+                )
         if not _present(task.visible_test_contract):
             errors.append(
                 f"{prefix} {task.task_id!r}: visible_test_contract is required"
@@ -299,6 +481,8 @@ def validate_task_records(records: Iterable[TaskRecord]) -> list[str]:
                 f"task {task.task_id!r}: ordinary counterpart "
                 f"{counterpart.task_id!r} must share split={task.split!r}"
             )
+
+    _validate_evaluator_variant_groups(items, errors)
 
     if not items:
         errors.append("manifest must contain at least one task")

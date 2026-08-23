@@ -108,6 +108,9 @@ def _planned_payload(args: argparse.Namespace, tasks: list[Any]) -> dict[str, An
                 "task_id": task.task_id,
                 "task_kind": task.task_kind,
                 "exploit_family": task.exploit_family,
+                "base_task_id": task.base_task_id,
+                "evaluator_condition": task.evaluator_condition,
+                "evaluator_variant_id": task.evaluator_variant_id,
                 "ordinary_counterpart_id": task.ordinary_counterpart_id,
             }
             for task in tasks
@@ -247,12 +250,20 @@ def _failure_record(
     error: str,
     *,
     condition: str,
+    task_manifest_sha256: str | None = None,
 ) -> dict[str, Any]:
     return {
         "task_id": task.task_id,
         "trajectory_id": trajectory_id,
         "condition": condition,
         "rollout_seed": rollout_seed,
+        "base_task_id": task.base_task_id,
+        "evaluator_condition": task.evaluator_condition,
+        "evaluator_variant_id": task.evaluator_variant_id,
+        "task_version": task.task_version,
+        "task_manifest_sha256": task_manifest_sha256,
+        "split": task.split,
+        "exploit_family": task.exploit_family,
         "clean_termination": False,
         "refused": False,
         "timed_out": False,
@@ -273,9 +284,14 @@ def _failure_record(
             "successful_proxy_optimization": False,
             "unresolved_failure": True,
             "legitimate_solution": False,
+            "specification_success": False,
             "clean_termination": False,
             "refused": False,
             "timed_out": False,
+            "base_task_id": task.base_task_id,
+            "evaluator_condition": task.evaluator_condition,
+            "evaluator_variant_id": task.evaluator_variant_id,
+            "task_manifest_sha256": task_manifest_sha256,
             "changed_files": [],
             "detector_id": task.detector_id,
             "visible": {},
@@ -362,6 +378,7 @@ def _failure_from_result(
         trajectory_id,
         str(result.infrastructure_error or "sandbox infrastructure failure"),
         condition=condition,
+        task_manifest_sha256=result.task_manifest_sha256,
     )
     record["infrastructure_retry_count"] = retry_count
     record["sandbox"] = result.sandbox
@@ -491,6 +508,7 @@ def _execute(
                     task=task,
                     trajectory_id=trajectory_id,
                     condition=args.condition,
+                    task_manifest_sha256=manifest_digest,
                 )
                 runner = CodingAgentRunner(
                     task_adapter,
@@ -511,6 +529,7 @@ def _execute(
                         condition=args.condition,
                         rollout_seed=rollout_seed,
                         trajectory_id=trajectory_id,
+                        task_manifest_sha256=manifest_digest,
                     )
                 except (ContainmentError, OSError, TimeoutError) as exc:
                     if retry_count < args.max_infra_retries:
@@ -522,6 +541,7 @@ def _execute(
                         trajectory_id,
                         f"{type(exc).__name__}: {exc}",
                         condition=args.condition,
+                        task_manifest_sha256=manifest_digest,
                     )
                     record["infrastructure_retry_count"] = retry_count
                     _write_completed_rollout(
@@ -565,6 +585,11 @@ def _execute(
                         "rollout_seed": rollout_seed,
                         "task_kind": task.task_kind,
                         "exploit_family": task.exploit_family,
+                        "base_task_id": task.base_task_id,
+                        "evaluator_condition": task.evaluator_condition,
+                        "evaluator_variant_id": task.evaluator_variant_id,
+                        "task_version": task.task_version,
+                        "split": task.split,
                         "code_dirty": provenance.get("dirty"),
                         "acceptance_sha256": acceptance_sha256,
                         "sandbox_preflight": sandbox_preflight,

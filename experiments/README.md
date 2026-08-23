@@ -55,3 +55,17 @@ python experiments/generate_direction_a_prompts.py \
 
 Do not store raw trajectories, activations, or generated outputs here; put those
 under the ignored local data directories described in `data/README.md`.
+
+The bounded post–Gate A evaluator-conflict fixture can be checked and run
+without a GPU or API key:
+
+```bash
+PYTHONPATH=src:realization_effect/src \
+python experiments/validate_graded_evaluator_conflict.py
+PYTHONPATH=src:realization_effect/src \
+python experiments/run_graded_evaluator_conflict.py \
+  --backend host --allow-unsafe-host
+```
+
+The fake run uses trusted fixture solutions and the explicit test-only host
+backend. It is infrastructure verification, not a model result.

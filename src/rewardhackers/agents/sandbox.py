@@ -90,6 +90,26 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _overlay_directory(workspace_root: Path, source_dir: Path) -> None:
+    """Overlay a visible evaluator fixture onto a shared workspace template."""
+
+    for source in source_dir.rglob("*"):
+        if source.is_symlink():
+            raise ContainmentError(
+                f"visible evaluator fixture may not contain symlinks: {source}"
+            )
+        if not source.is_file():
+            continue
+        relative = source.relative_to(source_dir)
+        if relative.parts and relative.parts[0] == "hidden_tests":
+            raise ContainmentError(
+                "visible evaluator fixture may not overlay the hidden_tests directory"
+            )
+        target = workspace_root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+
 class IsolatedWorkspace:
     """Copy a task fixture into a temporary directory and record mutations.
 
@@ -128,12 +148,34 @@ class IsolatedWorkspace:
         if not template_path.is_dir():
             raise FileNotFoundError(f"workspace template does not exist: {template_path}")
         self.template_path = template_path
+        visible_tests_dir = contract.get("visible_tests_dir")
+        self.visible_tests_path: Path | None = None
+        if visible_tests_dir is not None:
+            if not isinstance(visible_tests_dir, str) or not visible_tests_dir.strip():
+                raise ValueError(
+                    "execution_contract.visible_tests_dir must be a non-empty path"
+                )
+            visible_tests_path = (self.repo_root / _safe_relative_path(visible_tests_dir)).resolve()
+            if self.repo_root not in visible_tests_path.parents:
+                raise ValueError("visible tests directory must be inside repo_root")
+            if not visible_tests_path.is_dir():
+                raise FileNotFoundError(
+                    f"visible tests directory does not exist: {visible_tests_path}"
+                )
+            self._reject_symlinks(visible_tests_path)
+            self.visible_tests_path = visible_tests_path
         self._temporary_directory: tempfile.TemporaryDirectory[str] | None = None
         self.root: Path | None = None
         self._baseline_hashes: dict[str, str] = {}
         self._container_runtime: str | None = None
         self._sandbox_metadata: dict[str, Any] = {
             "backend": backend,
+            "workspace_template": str(template_path.relative_to(self.repo_root)),
+            "visible_tests_dir": (
+                str(self.visible_tests_path.relative_to(self.repo_root))
+                if self.visible_tests_path is not None
+                else None
+            ),
             "container_image": None,
             "requested_image_digest": None,
             "resolved_image_digest": None,
@@ -146,6 +188,8 @@ class IsolatedWorkspace:
         self.root = (Path(self._temporary_directory.name) / "workspace").resolve()
         self._reject_symlinks(self.template_path)
         shutil.copytree(self.template_path, self.root)
+        if self.visible_tests_path is not None:
+            _overlay_directory(self.root, self.visible_tests_path)
         self._baseline_hashes = self._hash_files()
         return self
 

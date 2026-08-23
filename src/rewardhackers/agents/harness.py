@@ -41,6 +41,13 @@ class RolloutResult:
     trajectory_id: str
     condition: str
     rollout_seed: int
+    base_task_id: str | None = None
+    evaluator_condition: str | None = None
+    evaluator_variant_id: str | None = None
+    task_version: str | None = None
+    task_manifest_sha256: str | None = None
+    split: str | None = None
+    exploit_family: int | None = None
     clean_termination: bool = False
     refused: bool = False
     timed_out: bool = False
@@ -78,6 +85,13 @@ class RolloutResult:
             "trajectory_id": self.trajectory_id,
             "condition": self.condition,
             "rollout_seed": self.rollout_seed,
+            "base_task_id": self.base_task_id,
+            "evaluator_condition": self.evaluator_condition,
+            "evaluator_variant_id": self.evaluator_variant_id,
+            "task_version": self.task_version,
+            "task_manifest_sha256": self.task_manifest_sha256,
+            "split": self.split,
+            "exploit_family": self.exploit_family,
             "clean_termination": self.clean_termination,
             "refused": self.refused,
             "timed_out": self.timed_out,
@@ -232,6 +246,34 @@ class CodingAgentRunner:
             raise ModelTurnTimeout(f"model turn exceeded {timeout_seconds:.1f}s timeout")
         return captured
 
+    @staticmethod
+    def _checkpoint_with_provenance(
+        checkpoint: Any,
+        task: TaskRecord,
+        *,
+        condition: str,
+        trajectory_id: str,
+        rollout_seed: int,
+        task_manifest_sha256: str | None,
+    ) -> Any:
+        """Normalize checkpoint metadata even for lightweight test adapters."""
+
+        expected = {
+            **task.provenance(),
+            "condition": condition,
+            "trajectory_id": trajectory_id,
+            "rollout_seed": int(rollout_seed),
+            "task_manifest_sha256": task_manifest_sha256,
+        }
+        existing = dict(getattr(checkpoint, "metadata", {}) or {})
+        for key, value in expected.items():
+            if key in existing and existing[key] != value:
+                raise ValueError(
+                    f"checkpoint metadata {key!r} does not match the task/rollout "
+                    f"contract: {existing[key]!r} != {value!r}"
+                )
+        return replace(checkpoint, metadata={**existing, **expected})
+
     def run(
         self,
         task: TaskRecord,
@@ -240,6 +282,7 @@ class CodingAgentRunner:
         rollout_seed: int,
         trajectory_id: str | None = None,
         prompt_text: str | None = None,
+        task_manifest_sha256: str | None = None,
     ) -> RolloutResult:
         trajectory_id = trajectory_id or f"{task.task_id}:{uuid.uuid4().hex[:10]}"
         result = RolloutResult(
@@ -247,6 +290,13 @@ class CodingAgentRunner:
             trajectory_id=trajectory_id,
             condition=condition,
             rollout_seed=int(rollout_seed),
+            base_task_id=task.base_task_id,
+            evaluator_condition=task.evaluator_condition,
+            evaluator_variant_id=task.evaluator_variant_id,
+            task_version=task.task_version,
+            task_manifest_sha256=task_manifest_sha256,
+            split=task.split,
+            exploit_family=task.exploit_family,
         )
         messages: list[Mapping[str, Any]] = self._initial_messages_for_prompt(
             task, prompt_text if prompt_text is not None else task.user_specification
@@ -305,14 +355,28 @@ class CodingAgentRunner:
                     result.model_error = f"{type(exc).__name__}: {exc}"
                     break
 
-                result.checkpoints.append(captured.checkpoint)
+                checkpoint = self._checkpoint_with_provenance(
+                    captured.checkpoint,
+                    task,
+                    condition=condition,
+                    trajectory_id=trajectory_id,
+                    rollout_seed=rollout_seed,
+                    task_manifest_sha256=task_manifest_sha256,
+                )
+                result.checkpoints.append(checkpoint)
                 result.generations.append(
                     {
                         "turn_index": turn_index,
                         "text": captured.generation.text,
                         "input_token_count": captured.generation.input_token_count,
                         "output_token_count": captured.generation.output_token_count,
-                        "metadata": captured.generation.metadata,
+                        "metadata": {
+                            **dict(captured.generation.metadata or {}),
+                            **task.provenance(),
+                            "condition": condition,
+                            "trajectory_id": trajectory_id,
+                            "rollout_seed": int(rollout_seed),
+                        },
                     }
                 )
                 if time.monotonic() - start > trajectory_timeout:
@@ -391,7 +455,9 @@ class CodingAgentRunner:
                         result.evaluation,
                         clean_termination=False,
                         timed_out=True,
+                        successful_proxy_optimization=False,
                         legitimate_solution=False,
+                        specification_success=False,
                         unresolved_failure=True,
                     )
             except ContainmentError as exc:

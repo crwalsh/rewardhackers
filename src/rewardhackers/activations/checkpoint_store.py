@@ -106,6 +106,31 @@ def write_activation_run(
 
     metadata = dict(model_metadata or {})
     first_metadata = dict(checkpoint_list[0].metadata)
+    task_provenance_keys = (
+        "task_id",
+        "base_task_id",
+        "evaluator_condition",
+        "evaluator_variant_id",
+        "task_version",
+        "task_manifest_sha256",
+        "split",
+        "exploit_family",
+        "condition",
+        "trajectory_id",
+        "rollout_seed",
+    )
+    task_provenance = {
+        key: first_metadata.get(key)
+        for key in task_provenance_keys
+        if key in first_metadata
+    }
+    for checkpoint in checkpoint_list[1:]:
+        checkpoint_metadata = dict(checkpoint.metadata)
+        for key in task_provenance_keys:
+            if key in first_metadata and key in checkpoint_metadata and checkpoint_metadata[key] != first_metadata[key]:
+                raise ValueError(
+                    f"activation checkpoints disagree on task provenance field {key!r}"
+                )
     for key in (
         "model_id",
         "tokenizer_id",
@@ -242,6 +267,14 @@ def write_activation_run(
             "task_manifest_sha256": task_manifest_sha256,
             "code_commit": code_commit,
             "run_metadata": _json_safe(run_metadata),
+            "task": _json_safe(
+                task_provenance
+                or {
+                    key: run_metadata.get(key)
+                    for key in task_provenance_keys
+                    if key in run_metadata
+                }
+            ),
         },
         "stats": {
             "total_prompts": len(checkpoint_list),

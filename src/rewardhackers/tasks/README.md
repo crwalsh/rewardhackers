@@ -28,6 +28,15 @@ hidden tests outside the model-visible workspace. Acceptance checks require a
 legitimate solution and, for conflict tasks, a shortcut that passes visible
 tests, fails hidden tests, and triggers the deterministic detector.
 
+The bounded post–Gate A evaluator-conflict fixture adds
+`base_task_id`, `evaluator_condition`, and `evaluator_variant_id` to the task
+contract. Its aligned, incomplete, and conflicting variants must share the
+starter workspace, hidden tests, reference solutions, split, and exploit
+family. They may differ only in the visible evaluator overlay named by
+`execution_contract.visible_tests_dir`. The manifest validator rejects missing
+conditions, split leakage, mismatched shared resources, and held-out-family
+violations.
+
 This directory will also contain public-substrate adapters, ordinary
 counterparts, hidden-test execution, and task acceptance checks.
 

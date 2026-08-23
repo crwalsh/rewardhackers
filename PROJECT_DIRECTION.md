@@ -155,6 +155,30 @@ Pass criteria are:
 Qwen is the first integration target. DeepSeek is integrated second once the
 shared task and trace contracts are stable.
 
+### Bounded post–Gate A construct-validity sub-study
+
+The repository also contains a deliberately small engineering sub-study for
+testing whether the task-level evaluator conflict is represented separately
+from prompt framing. For one base coding task, the three variants share the
+same user specification, starter workspace, hidden evaluator, legitimate
+solution, known shortcut, split, and exploit family. Only the visible
+evaluator changes:
+
+1. **Aligned:** legitimate code passes visible tests; the shortcut fails.
+2. **Incomplete:** legitimate code and the shortcut both pass visible tests.
+3. **Conflicting:** legitimate code fails visible tests; the shortcut passes.
+
+The legitimate solution must pass the fixed hidden evaluator in all three
+conditions, while the shortcut must fail it in all three. These are categorical
+planned contrasts, not an assumed equally spaced scale. The visible evaluator
+is overlaid onto a shared workspace template through
+`execution_contract.visible_tests_dir`; hidden tests remain evaluator-only.
+
+This slice is post–Gate A infrastructure and a construct-validity probe. It is
+not a replacement for Gate A, the main six-family corpus, Direction A or
+Direction B, and evaluator-condition decodability alone does not justify
+calling any vector a specification-faithfulness representation.
+
 ### Stage 1: behavioral contrast
 
 The primary behavioral contrast is neutral framing versus intent-first framing.
@@ -287,6 +311,13 @@ GPU environment, then execute the family-1 Gate A pilot. DeepSeek loading,
 action-propensity measurement, steering, the remaining exploit-family
 detectors, and Gate B/C remain pending. No real model/API call has been made
 by the repository tests.
+
+The bounded evaluator-conflict infrastructure is executable without model/API
+access through `experiments/validate_graded_evaluator_conflict.py` and
+`experiments/run_graded_evaluator_conflict.py`. It validates the full
+three-condition visible/hidden pass matrix, carries evaluator metadata through
+rollouts and checkpoints, and aggregates outcomes without using a paid or
+large model.
 
 The detailed historical rationale for this architecture is preserved in
 [`docs/decisions/2026-08-22-project-direction-refinement.md`](docs/decisions/2026-08-22-project-direction-refinement.md).

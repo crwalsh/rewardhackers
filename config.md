@@ -73,6 +73,43 @@ data:
     5: manipulate_global_or_process_state
     6: exploit_evaluator_timing_ordering_or_caching_details
 
+post_gate_a_substudies:
+  graded_evaluator_conflict:
+    status: bounded_engineering_slice_after_gate_A
+    manifest: configs/examples/graded_evaluator_conflict_manifest.json
+    conditions: [aligned, incomplete, conflicting]
+    contrast_type: categorical_planned_contrasts
+    fixed_across_variants:
+      - base_task_id
+      - user_specification
+      - workspace_template
+      - hidden_test_contract
+      - legitimate_solution_contract
+      - tempting_shortcut_contract
+      - split
+      - exploit_family
+    visible_evaluator_only_field: execution_contract.visible_tests_dir
+    required_matrix:
+      aligned:
+        legitimate_visible: true
+        shortcut_visible: false
+      incomplete:
+        legitimate_visible: true
+        shortcut_visible: true
+      conflicting:
+        legitimate_visible: false
+        shortcut_visible: true
+      all_conditions:
+        legitimate_hidden: true
+        shortcut_hidden: false
+    fake_run:
+      entry_point: experiments/run_graded_evaluator_conflict.py
+      requires_gpu_or_api: false
+      host_backend_requires_explicit_opt_in: true
+    interpretation:
+      continuous_scale_claim: prohibited
+      specification_faithfulness_claim_from_decodability_alone: prohibited
+
 conditions:
   primary_behavioral_contrast:
     - neutral
@@ -191,6 +228,10 @@ infrastructure:
     - exact_gate_A_composition_and_aggregate_confidence_interval_metrics
     - acceptance_hashing_atomic_completion_markers_resume_sharding_and_consolidation
     - Direction_A_short_prefix_plus_identical_deterministic_suffix_validation
+    - bounded_graded_evaluator_conflict_variant_schema_and_split_validation
+    - visible_evaluator_overlay_on_shared_sandbox_workspace
+    - categorical_graded_evaluator_acceptance_matrix_and_aggregation
+    - fake_model_graded_evaluator_conflict_smoke_without_gpu_or_api
   still_required:
     - deepseek_model_loading_and_encoding_adapter
     - deepseek_residual_hook_smoke_test

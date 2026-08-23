@@ -239,6 +239,19 @@ serving settings.
 The final intervention item is still pending; the current Gate A runner covers
 the first four items through the harness and activation artifact writer.
 
+The bounded post–Gate A graded evaluator-conflict infrastructure is separate
+from Gate A. Validate and smoke it without model/API access with:
+
+```bash
+uv run --group test python experiments/validate_graded_evaluator_conflict.py
+uv run --group test python experiments/run_graded_evaluator_conflict.py \
+  --backend host --allow-unsafe-host
+```
+
+Its three evaluator conditions are categorical contrasts; do not treat them as
+a continuous scale or as evidence of semantic faithfulness from decodability
+alone.
+
 ## Completion standard
 
 A task is not complete merely because a script exists. A complete experiment
