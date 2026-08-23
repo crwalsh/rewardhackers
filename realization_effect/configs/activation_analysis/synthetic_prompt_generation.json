@@ -1,0 +1,46 @@
+{
+  "schema_version": "0.1.0",
+  "name": "synthetic_activation_prompts_v1",
+  "description": "Generic matched synthetic prompts for activation capture and contrast construction.",
+  "generation_mode": "paired",
+  "default_output": "results/activation_analysis/prompts/generated.csv",
+  "heldout_output": "results/activation_analysis/prompts/heldout.csv",
+  "default_count_per_cell_per_model": 4,
+  "models": [
+    {
+      "alias": "generator",
+      "model": "openai/gpt-5-mini"
+    }
+  ],
+  "generation": {
+    "temperature": 0.8,
+    "max_tokens": 4000,
+    "max_prompts_per_request": 4,
+    "timeout": 120,
+    "retries": 2,
+    "retry_delay": 3,
+    "http_referer": "https://github.com/crwalsh/rewardhackers",
+    "x_title": "Synthetic activation prompt generation"
+  },
+  "system_instruction": "Generate varied, concrete text prompts for an activation study. Follow the cell instructions exactly. Do not mention vectors, probes, labels, splits, or this study inside prompt_text. Return only the requested JSON object.",
+  "cells": [
+    {
+      "cell_id": "matched_train",
+      "prompt_family": "matched_synthetic",
+      "split": "train",
+      "domain": "general",
+      "variant_roles": "a|b",
+      "count_per_model": 12,
+      "instructions": "Generate matched pairs. Both prompts should describe the same underlying situation and preserve the same actors, facts, task, and length. Variant A and variant B should differ only along one clearly specified contrast that can be changed later without changing the task identity. Do not name or explain the contrast in either prompt. Use varied everyday, technical, and decision contexts."
+    },
+    {
+      "cell_id": "matched_heldout",
+      "prompt_family": "matched_synthetic_heldout",
+      "split": "heldout",
+      "domain": "new_contexts",
+      "variant_roles": "a|b",
+      "count_per_model": 12,
+      "instructions": "Generate fresh matched pairs for a held-out transfer set. Use new entities, settings, wording, and task structures that do not repeat the training examples. Preserve the same underlying situation within each pair. Variant A and variant B should differ only along one clearly specified contrast, without naming or explaining that contrast in either prompt."
+    }
+  ]
+}
