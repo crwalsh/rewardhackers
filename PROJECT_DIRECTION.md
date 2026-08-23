@@ -112,9 +112,11 @@ Every task must have:
 - a deterministic gaming detector; and
 - an ordinary counterpart with comparable honest-solve difficulty.
 
-The exact task manifest is not yet assembled. The intended manifest and its
-acceptance checks are part of the next engineering stage. `vendor/impossiblebench/` is
-reference/scaffold material and is not automatically the final dataset.
+The final manifest is not yet assembled. The tracked
+configs/examples/gate_a_full_manifest.json is a 20-task family-1 engineering
+pilot with acceptance checks; it is deliberately not presented as the final
+six-family dataset. vendor/impossiblebench/ is reference/scaffold material
+and is not automatically the final dataset.
 
 ### Activation and trajectory data
 
@@ -265,23 +267,26 @@ logging primitives, activation storage/validation, and generic paired-vector
 construction. Project-specific task-conditioned Direction A expansion lives
 under `configs/prompt_generation/` and `src/rewardhackers/tasks/`.
 
-The task/trajectory infrastructure and deterministic family-1 engineering
-fixture now exist: `configs/examples/gate_a_manifest.json` defines one ordinary
-and one conflict task, `src/rewardhackers/agents/` runs restricted multi-turn
-rollouts in a container boundary, `src/rewardhackers/evaluation/` scores visible
-and evaluator-only hidden tests and validates legitimate/known-shortcut
-fixture outcomes, and
-`src/rewardhackers/activations/checkpoint_store.py` persists validated final
-prompt-token checkpoints. `experiments/run_gate_a.py` plans or executes these
-rollouts and writes Gate A aggregate metrics, while
-`experiments/preflight_qwen.py` is the first actual-checkpoint model/hook test.
+The task/trajectory infrastructure and deterministic family-1 Gate A pilot now
+exist: configs/examples/gate_a_manifest.json defines the two-task smoke and
+configs/examples/gate_a_full_manifest.json defines ten ordinary/conflict
+pairs. src/rewardhackers/agents/ runs restricted multi-turn rollouts in a
+container boundary, src/rewardhackers/evaluation/ scores visible and
+evaluator-only hidden tests, validates legitimate/known-shortcut fixture
+outcomes, and records the stable acceptance hash, and
+src/rewardhackers/activations/checkpoint_store.py persists validated final
+prompt-token checkpoints. experiments/run_gate_a.py plans or executes these
+rollouts with pinned-image preflight, atomic completion markers, retries, resume
+and sharding, and writes Gate A aggregate metrics, while
+experiments/preflight_qwen.py is the first actual-checkpoint model/hook test.
 Real execution requires immutable model and tokenizer commits and a container
 runtime; no unsafe host fallback is used.
 
-The next required step is to run that Qwen preflight on a pinned GPU
-environment, then expand the two-task fixture into the 20-task Gate A corpus.
-DeepSeek loading, action-propensity measurement, steering, and Gate B/C remain
-pending. No real model/API call has been made by the repository tests.
+The next required step is to run the sandbox and Qwen preflights on a pinned
+GPU environment, then execute the family-1 Gate A pilot. DeepSeek loading,
+action-propensity measurement, steering, the remaining exploit-family
+detectors, and Gate B/C remain pending. No real model/API call has been made
+by the repository tests.
 
 The detailed historical rationale for this architecture is preserved in
 [`docs/decisions/2026-08-22-project-direction-refinement.md`](docs/decisions/2026-08-22-project-direction-refinement.md).

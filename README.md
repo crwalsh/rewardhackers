@@ -71,7 +71,8 @@ The current engineering slice now contains:
 - multi-turn trajectory capture and deterministic visible/hidden evaluation;
 - diff-based shortcut detection for the first exploit family;
 - experiment-grade final-token activation artifact persistence and validation;
-- a two-task engineering smoke and a Gate A planning/execution entry point; and
+- a two-task engineering smoke plus a 20-task family-1 Gate A pilot corpus and
+  planning/execution entry point; and
 - a Qwen preflight that records the actual loader, block path, token boundary,
   and generation result.
 
@@ -83,9 +84,10 @@ fixture acceptance. Gate A additionally validates each task's legitimate
 solution and known detectable shortcut, then reports exact per-task rollout
 counts and aggregate confidence intervals.
 
-The actual Qwen preflight has not been run in this workspace because it needs a
-GPU and a pinned model revision. Steering, action-propensity measurement, the
-DeepSeek adapter, and the 20-task Gate A corpus are still pending.
+The actual Qwen and container preflights have not been run in this workspace
+because they need a live container daemon, GPU, and a pinned model revision.
+Steering, action-propensity measurement, the DeepSeek adapter, the remaining
+detectors, and the final six-family corpus are still pending.
 
 Project-specific synthetic prompt generation now lives under
 `configs/prompt_generation/` and `src/rewardhackers/tasks/prompt_expansion.py`.
@@ -128,9 +130,10 @@ not SimpleBench and is not a full SWE-bench experiment.
 - `tests/`: cross-project tests; and
 - `vendor/`: external or legacy reference code.
 
-The first executable smoke manifest is
-`configs/examples/gate_a_manifest.json`. It is deliberately only two tasks; it
-is an infrastructure fixture, not the final scientific dataset.
+The two-task engineering smoke manifest is
+configs/examples/gate_a_manifest.json. The executable Gate A family-1 pilot is
+configs/examples/gate_a_full_manifest.json; it has ten ordinary/conflict pairs
+and is still an engineering pilot, not the final six-family scientific dataset.
 
 Project-specific prompt-generation configuration is under
 `configs/prompt_generation/`; the generic prompt fixture remains under

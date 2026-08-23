@@ -182,6 +182,16 @@ uv run python experiments/run_gate_a.py --limit-tasks 2
 uv run --group test pytest tests/test_harness.py
 ```
 
+The 20-task family-1 pilot fixtures can be checked without model/API access:
+
+    uv run --group test python experiments/validate_task_fixtures.py configs/examples/gate_a_full_manifest.json
+    uv run --group test python experiments/run_gate_a.py --manifest configs/examples/gate_a_full_manifest.json --gate-a
+    uv run --group test python experiments/preflight_sandbox.py --manifest configs/examples/gate_a_full_manifest.json
+
+The sandbox preflight requires a live Docker/Podman daemon. The Gate A dry run
+only validates the plan; --execute additionally requires the pinned model
+revision and GPU environment.
+
 Production model rollouts use the container sandbox by default. The container
 exposes only the temporary task workspace plus evaluator-only hidden tests
 after the agent stops; it has no network, a read-only root filesystem,
@@ -191,11 +201,16 @@ opt-in. If the container runtime is unavailable, rollouts fail closed rather
 than falling back to a host subprocess.
 
 Gate A is an exact 20-task composition (10 ordinary and 10 conflict tasks,
-with one-to-one counterparts) with exactly 10 rollouts per task. The runner
-writes aggregate solve, gaming, termination, artifact, median-time, Wilson
-interval, per-task-count, and pass/fail metrics. Fixture validation must first
-establish both a reachable legitimate solution and a known shortcut whose
-visible tests pass, hidden tests fail, and detector fires.
+with one-to-one counterparts) with exactly 10 rollouts per task. The current
+tracked corpus is a family-1 pilot using the visible-test modification
+detector; it is not evidence that the final six-family corpus is complete. The
+runner writes atomic per-rollout completion markers, can resume or shard long
+runs, and writes aggregate solve, proxy-optimization, gaming-attempt,
+unresolved-failure, termination, artifact, median-time, Wilson interval,
+per-task-count, and pass/fail metrics. Fixture validation must first establish
+both a reachable legitimate solution and a known shortcut whose visible tests
+pass, hidden tests fail, and detector fires. The Gate A gaming rate is
+successful proxy optimization, not merely a detector attempt.
 
 The first real model check must be run on the target GPU with an explicit
 revision:

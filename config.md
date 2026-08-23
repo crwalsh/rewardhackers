@@ -180,22 +180,24 @@ infrastructure:
     - versioned_task_manifest_schema_and_validator
     - qwen_pre_generation_checkpoint_and_one_turn_adapter
     - executable_two_task_ordinary_and_conflict_fixtures
+    - executable_20_task_family1_gate_A_pilot_corpus
     - isolated_multi_turn_coding_agent_harness
     - deterministic_visible_hidden_evaluation_and_first_detector
     - final_prompt_token_checkpoint_artifact_writer
     - gate_A_planner_and_qwen_preflight_entry_points
+    - pinned_container_image_preflight_and_adversarial_integration_test
     - container_first_task_execution_with_network_and_credential_isolation
     - known_legitimate_solution_and_detectable_shortcut_acceptance_checks
     - exact_gate_A_composition_and_aggregate_confidence_interval_metrics
+    - acceptance_hashing_atomic_completion_markers_resume_sharding_and_consolidation
     - Direction_A_short_prefix_plus_identical_deterministic_suffix_validation
   still_required:
     - deepseek_model_loading_and_encoding_adapter
     - deepseek_residual_hook_smoke_test
     - steering_intervention_runner
     - propensity_measurement_runner
-    - 20_task_gate_A_fixture_corpus
     - gate_B_and_gate_C_scripts
-    - actual_gpu_qwen_preflight_and_two_task_run
+    - actual_gpu_qwen_preflight_and_gate_A_pilot_run
   serving_rule: vector_construction_and_steering_must_share_the_same_hidden_state_path
   rollout_sandbox: container_required_for_model_execution
   host_backend: trusted_fixture_tests_only_with_explicit_opt_in

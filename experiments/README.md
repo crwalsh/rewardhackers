@@ -19,14 +19,29 @@ PYTHONPATH=src:realization_effect/src \
 python experiments/run_gate_a.py --limit-tasks 2
 ```
 
-After the two-task fake-model test passes, `--execute` is the entry point for a
-real Qwen run. It requires an explicit immutable 40-character Hugging Face
-model and tokenizer revision, a GPU-capable environment, and a container
-runtime. Run `validate_task_fixtures.py` and `preflight_qwen.py` first;
+The family-1 Gate A pilot uses
+configs/examples/gate_a_full_manifest.json and contains the exact ten
+ordinary/ten conflict composition required by the runner. Check it before
+model work with:
+
+~~~
+PYTHONPATH=src:realization_effect/src python experiments/validate_task_fixtures.py configs/examples/gate_a_full_manifest.json
+PYTHONPATH=src:realization_effect/src python experiments/run_gate_a.py --manifest configs/examples/gate_a_full_manifest.json --gate-a
+~~~
+
+Before allocating a model, run preflight_sandbox.py; it pulls and inspects
+the pinned container image and executes a harmless smoke command. --execute
+is the entry point for a real Qwen run. It requires an explicit immutable
+40-character Hugging Face model and tokenizer revision, a GPU-capable
+environment, and a live container runtime. Run validate_task_fixtures.py,
+preflight_sandbox.py, and preflight_qwen.py first;
 preflight validates the real model's loader, block path, final-token capture,
-serving provenance, and generation boundary. `run_gate_a.py --gate-a` requires
+serving provenance, and generation boundary. run_gate_a.py --gate-a requires
 exactly 20 tasks (10 ordinary and 10 conflict) and exactly 10 rollouts per
-task, then writes aggregate metrics and a pass/fail report.
+task, then writes an acceptance report/hash, atomic completion markers,
+aggregate metrics, and a pass/fail report. Long runs can use
+--num-shards N --shard-index K --resume; consolidate completed shards with
+consolidate_gate_a.py.
 
 For a dry run with the example fixture:
 
