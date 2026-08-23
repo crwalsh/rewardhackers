@@ -14,6 +14,7 @@ from rewardhackers.evaluation.deterministic import EvaluationResult, evaluate_ta
 from rewardhackers.tasks.manifest import TaskRecord
 
 from .sandbox import ContainmentError, IsolatedWorkspace, ProcessResult
+from .trajectory_adapter import TrajectoryAdapter
 from .tool_protocol import ToolAction, ToolProtocolError, action_schema_text, parse_tool_action
 
 
@@ -127,7 +128,7 @@ class CodingAgentRunner:
 
     def __init__(
         self,
-        model_adapter: Any,
+        model_adapter: TrajectoryAdapter,
         *,
         repo_root: str,
         layers: Sequence[int],

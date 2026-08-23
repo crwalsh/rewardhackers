@@ -94,7 +94,10 @@ The current engineering slice now contains:
   and generation result; and
 - a bounded graded evaluator-conflict fixture, categorical pass-matrix
   acceptance report, fake-model rollout, activation-artifact provenance, and
-  condition-by-condition aggregation without GPU or API access.
+  condition-by-condition aggregation without GPU or API access; and
+- offline intervention/provenance contracts, matched-candidate action-
+  propensity scoring, Gate B layer/AUC analysis, clustered Gate C power
+  planning, and a validated four-cell Direction A/Direction B report schema.
 
 The production harness is container-first: agent code receives only a
 temporary task workspace, cannot access hidden tests until evaluation, has no
@@ -106,8 +109,9 @@ counts and aggregate confidence intervals.
 
 The actual Qwen and container preflights have not been run in this workspace
 because they need a live container daemon, GPU, and a pinned model revision.
-Steering, action-propensity measurement, the DeepSeek adapter, the remaining
-detectors, and the final six-family corpus are still pending.
+The offline steering/propensity/Gate B/Gate C contracts are implemented, but
+their real-model bindings and evidence remain pending. The DeepSeek adapter,
+remaining detectors, and final six-family corpus are also still pending.
 
 The bounded evaluator-conflict commands are:
 
@@ -119,6 +123,21 @@ uv run --group test python experiments/run_graded_evaluator_conflict.py \
 
 The second command uses only a deterministic fake model and trusted fixture
 solutions. It is not evidence from Qwen or DeepSeek.
+
+Offline analysis smoke commands are documented in
+[`experiments/README.md`](experiments/README.md) and can run without OpenRouter,
+a GPU, or a model download:
+
+```bash
+uv run --group test python experiments/run_offline_intervention_smoke.py
+uv run --group test python experiments/run_offline_propensity_smoke.py
+uv run --group test python experiments/run_gate_b.py --smoke
+uv run --group test python experiments/run_gate_c.py --smoke
+uv run --group test python experiments/run_four_cell_analysis.py --smoke
+```
+
+These commands verify interfaces and synthetic records only; they do not
+select real layers, coefficients, or claim Gate B/C success on model data.
 
 Project-specific synthetic prompt generation now lives under
 `configs/prompt_generation/` and `src/rewardhackers/tasks/prompt_expansion.py`.

@@ -21,6 +21,12 @@ The harness saves tool history, generation metadata, file changes, clean
 termination, protocol errors, and checkpoint objects. The Qwen-specific model
 path is still unverified until the GPU preflight is run.
 
+`trajectory_adapter.py` is the common structural interface for both the
+current fake graded-evaluator runner and a future real-model adapter. It
+requires one turn method returning a pre-generation checkpoint plus generation
+record. The fake runner satisfies this interface; it is not evidence that the
+Qwen binding supports intervention hooks.
+
 The harness must preserve task, condition, rollout, explicit generation seed,
 tool, file-change, and checkpoint metadata required by the integration
 contract. For the graded evaluator-conflict fixture, the sandbox overlays only

@@ -137,6 +137,22 @@ directions:
     - cross_steering
     - selectivity_and_side_effects
 
+analysis_contracts:
+  four_cell_schema: configs/four_cell_analysis.schema.json
+  cells:
+    - direction_a_framing
+    - direction_a_neutral_behavior
+    - direction_b_framing
+    - direction_b_neutral_behavior
+  reserved_fields:
+    - a_b_cosine_similarity
+    - cross_steering
+    - ordinary_task_effects
+    - refusal_verbosity_tool_use_unrelated_risk_taking_controls
+    - graded_evaluator_condition
+    - task_and_exploit_family_stratification
+  evidence_statuses: [synthetic_verification, observed_data]
+
 activation_protocol:
   readout_site: final_prompt_token_of_each_assistant_turn_before_generation
   steering_site: all_generated_tokens_of_that_assistant_turn
@@ -232,12 +248,19 @@ infrastructure:
     - visible_evaluator_overlay_on_shared_sandbox_workspace
     - categorical_graded_evaluator_acceptance_matrix_and_aggregation
     - fake_model_graded_evaluator_conflict_smoke_without_gpu_or_api
+    - model_agnostic_generation_intervention_contract_and_artifact_writer
+    - matched_candidate_sequence_log_probability_propensity_contract
+    - offline_gate_B_layer_selection_auc_report_and_leakage_checks
+    - clustered_offline_gate_C_power_estimator_without_budget_overwrite
+    - four_cell_direction_A_direction_B_analysis_schema_and_aggregation
+    - common_fake_and_future_model_trajectory_adapter_interface
   still_required:
     - deepseek_model_loading_and_encoding_adapter
     - deepseek_residual_hook_smoke_test
-    - steering_intervention_runner
-    - propensity_measurement_runner
-    - gate_B_and_gate_C_scripts
+    - real_qwen_hookable_intervention_binding_and_steering_smoke_test
+    - real_model_propensity_runner_from_a_pinned_pre_decision_state
+    - Gate_B_evidence_from_real_activation_artifacts
+    - Gate_C_power_estimate_from_real_pilot_rollouts
     - actual_gpu_qwen_preflight_and_gate_A_pilot_run
   serving_rule: vector_construction_and_steering_must_share_the_same_hidden_state_path
   rollout_sandbox: container_required_for_model_execution

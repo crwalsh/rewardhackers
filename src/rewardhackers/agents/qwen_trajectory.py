@@ -8,9 +8,11 @@ from typing import Any, Mapping, Sequence
 from rewardhackers.models.qwen import CapturedTurn, QwenTrajectoryAdapter
 from rewardhackers.tasks.manifest import RESERVED_METADATA_KEYS, TaskRecord
 
+from .trajectory_adapter import TrajectoryAdapter
+
 
 @dataclass
-class QwenTaskTrajectoryAdapter:
+class QwenTaskTrajectoryAdapter(TrajectoryAdapter):
     """Attach canonical task metadata to each Qwen pre-generation checkpoint.
 
     This is intentionally not a sandbox or tool runner.  Its current contract

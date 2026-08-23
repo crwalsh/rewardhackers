@@ -69,3 +69,18 @@ python experiments/run_graded_evaluator_conflict.py \
 
 The fake run uses trusted fixture solutions and the explicit test-only host
 backend. It is infrastructure verification, not a model result.
+
+The bounded offline analysis sprint adds these no-model smoke commands:
+
+```bash
+PYTHONPATH=src python experiments/run_offline_intervention_smoke.py
+PYTHONPATH=src python experiments/run_offline_propensity_smoke.py
+PYTHONPATH=src python experiments/run_gate_b.py --smoke
+PYTHONPATH=src python experiments/run_gate_c.py --smoke
+PYTHONPATH=src python experiments/run_four_cell_analysis.py --smoke
+```
+
+Gate B and Gate C also accept stored JSON records. Stored Gate B analysis
+requires an explicit split-manifest path so its digest is recorded. The
+intervention and propensity smoke outputs use deterministic fake hidden states
+and logits; they do not validate Qwen or DeepSeek behavior.

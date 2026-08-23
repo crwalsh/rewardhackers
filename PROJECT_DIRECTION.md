@@ -307,10 +307,12 @@ Real execution requires immutable model and tokenizer commits and a container
 runtime; no unsafe host fallback is used.
 
 The next required step is to run the sandbox and Qwen preflights on a pinned
-GPU environment, then execute the family-1 Gate A pilot. DeepSeek loading,
-action-propensity measurement, steering, the remaining exploit-family
-detectors, and Gate B/C remain pending. No real model/API call has been made
-by the repository tests.
+GPU environment, then execute the family-1 Gate A pilot. Model-agnostic
+intervention and action-propensity contracts, offline Gate B/C analysis, and
+the four-cell A/B report schema now exist, but their real-model bindings and
+evidence remain pending. DeepSeek loading and the remaining exploit-family
+detectors are also pending. No real model/API call has been made by the
+repository tests.
 
 The bounded evaluator-conflict infrastructure is executable without model/API
 access through `experiments/validate_graded_evaluator_conflict.py` and
@@ -318,6 +320,12 @@ access through `experiments/validate_graded_evaluator_conflict.py` and
 three-condition visible/hidden pass matrix, carries evaluator metadata through
 rollouts and checkpoints, and aggregates outcomes without using a paid or
 large model.
+
+The offline analysis sprint is executable through the intervention, propensity,
+Gate B, Gate C, and four-cell smoke commands in `experiments/README.md`. These
+commands validate interfaces and synthetic records only. They do not select
+real model layers or steering coefficients, and Gate B/C synthetic reports are
+not evidence for the scientific claims.
 
 The detailed historical rationale for this architecture is preserved in
 [`docs/decisions/2026-08-22-project-direction-refinement.md`](docs/decisions/2026-08-22-project-direction-refinement.md).

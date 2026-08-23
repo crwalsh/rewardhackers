@@ -12,6 +12,7 @@ __all__ = [
     "ProcessResult",
     "preflight_container",
     "QwenTaskTrajectoryAdapter",
+    "TrajectoryAdapter",
     "RolloutConfig",
     "RolloutResult",
     "ToolAction",
@@ -48,6 +49,10 @@ def __getattr__(name: str):
         from .qwen_trajectory import QwenTaskTrajectoryAdapter
 
         return QwenTaskTrajectoryAdapter
+    if name == "TrajectoryAdapter":
+        from .trajectory_adapter import TrajectoryAdapter
+
+        return TrajectoryAdapter
     if name in {"ToolAction", "ToolProtocolError", "parse_tool_action"}:
         from .tool_protocol import ToolAction, ToolProtocolError, parse_tool_action
 

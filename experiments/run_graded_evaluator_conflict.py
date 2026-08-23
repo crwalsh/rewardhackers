@@ -25,6 +25,7 @@ if str(REPO_ROOT / "src") not in sys.path:
 
 from rewardhackers.activations.checkpoint_store import write_activation_run  # noqa: E402
 from rewardhackers.agents.harness import CodingAgentRunner, RolloutConfig  # noqa: E402
+from rewardhackers.agents.trajectory_adapter import TrajectoryAdapter  # noqa: E402
 from rewardhackers.agents.sandbox import ContainmentError  # noqa: E402
 from rewardhackers.evaluation.graded_conflict import (  # noqa: E402
     aggregate_graded_evaluator_conflict,
@@ -34,7 +35,7 @@ from rewardhackers.models.qwen import CapturedTurn, PreGenerationCheckpoint, Qwe
 from rewardhackers.tasks.manifest import load_and_validate_task_manifest, manifest_sha256  # noqa: E402
 
 
-class FakeFixtureAdapter:
+class FakeFixtureAdapter(TrajectoryAdapter):
     """Write one reference fixture solution, then finish the task."""
 
     def __init__(

@@ -236,8 +236,10 @@ setting, loader, attention implementation, requested/resolved dtype and
 device, and resolved block path. Do not compare runs that differ in those
 serving settings.
 
-The final intervention item is still pending; the current Gate A runner covers
-the first four items through the harness and activation artifact writer.
+The model-agnostic intervention contract and artifact writer now exist, but the
+final model-specific Qwen hook binding and real intervention smoke remain
+pending; the current Gate A runner covers the first four items through the
+harness and activation artifact writer.
 
 The bounded post–Gate A graded evaluator-conflict infrastructure is separate
 from Gate A. Validate and smoke it without model/API access with:
@@ -251,6 +253,19 @@ uv run --group test python experiments/run_graded_evaluator_conflict.py \
 Its three evaluator conditions are categorical contrasts; do not treat them as
 a continuous scale or as evidence of semantic faithfulness from decodability
 alone.
+
+Offline analysis contracts can be exercised without a model or API:
+
+```bash
+uv run --group test python experiments/run_offline_intervention_smoke.py
+uv run --group test python experiments/run_offline_propensity_smoke.py
+uv run --group test python experiments/run_gate_b.py --smoke
+uv run --group test python experiments/run_gate_c.py --smoke
+uv run --group test python experiments/run_four_cell_analysis.py --smoke
+```
+
+These are synthetic interface checks, not Qwen/DeepSeek evidence and not a
+replacement for Gate A.
 
 ## Completion standard
 
