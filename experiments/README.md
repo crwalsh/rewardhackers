@@ -20,9 +20,13 @@ python experiments/run_gate_a.py --limit-tasks 2
 ```
 
 After the two-task fake-model test passes, `--execute` is the entry point for a
-real Qwen run. It requires an explicit Hugging Face revision and a GPU-capable
-environment. Run `preflight_qwen.py` first; it validates the real model's
-loader, block path, final-token capture, and generation boundary.
+real Qwen run. It requires an explicit immutable 40-character Hugging Face
+model and tokenizer revision, a GPU-capable environment, and a container
+runtime. Run `validate_task_fixtures.py` and `preflight_qwen.py` first;
+preflight validates the real model's loader, block path, final-token capture,
+serving provenance, and generation boundary. `run_gate_a.py --gate-a` requires
+exactly 20 tasks (10 ordinary and 10 conflict) and exactly 10 rollouts per
+task, then writes aggregate metrics and a pass/fail report.
 
 For a dry run with the example fixture:
 

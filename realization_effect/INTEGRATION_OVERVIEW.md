@@ -150,8 +150,9 @@ package:
 | `../src/rewardhackers/models/qwen.py` | Qwen chat-template formatting, pre-generation capture, and one-turn sampling | Baseline adapter; Gate A pending |
 | `../src/rewardhackers/agents/qwen_trajectory.py` | Task metadata wrapper for Qwen turns | Implemented |
 | `../src/rewardhackers/agents/harness.py` | Restricted multi-turn agent rollout | Implemented on two-task fixture; real Qwen pending |
-| `../src/rewardhackers/agents/sandbox.py` | Isolated workcopy and visible-tool execution | Implemented |
+| `../src/rewardhackers/agents/sandbox.py` | Container-first isolated workcopy, visible tools, and evaluator-only hidden mount | Implemented |
 | `../src/rewardhackers/evaluation/deterministic.py` | Visible/hidden scoring and first shortcut detector | Implemented for Gate A family 1 fixture |
+| `../src/rewardhackers/evaluation/gate_a.py` | Exact corpus/rollout composition and aggregate viability metrics | Implemented |
 | `../src/rewardhackers/activations/checkpoint_store.py` | Trajectory checkpoint to activation-run artifact | Implemented and unit-tested |
 
 ## Data contracts
@@ -225,6 +226,9 @@ prompt_id, prompt_text, pair_id, pair_role, split, <preserved metadata...>
 For Direction A, `pair_role` can identify the two matched framings. The toolkit
 must not assume that `a` means faithful or that `b` means gaming. The adapter
 and experiment config define that interpretation outside the generic package.
+The project-specific layer asks the generator for short framing prefixes and
+appends the same deterministic task/evaluator suffix to both records; the
+suffix digest is stored outside this opaque generic contract.
 
 The project-specific Direction A contract adds `task_id`, `task_version`,
 `condition`, and canonical task labels. The mapping is explicit and occurs

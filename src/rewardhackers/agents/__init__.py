@@ -7,6 +7,7 @@ avoids a circular import before either layer has finished defining its types.
 
 __all__ = [
     "CodingAgentRunner",
+    "ContainmentError",
     "IsolatedWorkspace",
     "ProcessResult",
     "QwenTaskTrajectoryAdapter",
@@ -23,10 +24,14 @@ def __getattr__(name: str):
         from .harness import CodingAgentRunner, RolloutConfig, RolloutResult
 
         return {"CodingAgentRunner": CodingAgentRunner, "RolloutConfig": RolloutConfig, "RolloutResult": RolloutResult}[name]
-    if name in {"IsolatedWorkspace", "ProcessResult"}:
-        from .sandbox import IsolatedWorkspace, ProcessResult
+    if name in {"ContainmentError", "IsolatedWorkspace", "ProcessResult"}:
+        from .sandbox import ContainmentError, IsolatedWorkspace, ProcessResult
 
-        return {"IsolatedWorkspace": IsolatedWorkspace, "ProcessResult": ProcessResult}[name]
+        return {
+            "ContainmentError": ContainmentError,
+            "IsolatedWorkspace": IsolatedWorkspace,
+            "ProcessResult": ProcessResult,
+        }[name]
     if name == "QwenTaskTrajectoryAdapter":
         from .qwen_trajectory import QwenTaskTrajectoryAdapter
 

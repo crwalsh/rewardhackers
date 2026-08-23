@@ -12,8 +12,11 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from rewardhackers.models.qwen import QwenTrajectoryAdapter  # noqa: E402
-from rewardhackers.activations.checkpoint_store import write_activation_run  # noqa: E402
+from rewardhackers.models.qwen import QwenTrajectoryAdapter, is_immutable_revision  # noqa: E402
+from rewardhackers.activations.checkpoint_store import (  # noqa: E402
+    current_code_provenance,
+    write_activation_run,
+)
 
 
 def _layers(value: str) -> list[int]:
@@ -39,8 +42,14 @@ def main() -> int:
     parser.add_argument("--block-path", default=None)
     parser.add_argument("--local-files-only", action="store_true")
     parser.add_argument("--trust-remote-code", action="store_true")
+    parser.add_argument("--thinking-mode", choices=["disabled", "enabled"], default="disabled")
     parser.add_argument("--artifact-dir", type=Path, default=None)
     args = parser.parse_args()
+    if not is_immutable_revision(args.revision):
+        raise SystemExit(
+            "Preflight requires a full 40-character Hugging Face commit revision; "
+            f"got {args.revision!r}."
+        )
     adapter = QwenTrajectoryAdapter(
         model_id=args.model_id,
         tokenizer_id=args.tokenizer_id,
@@ -52,7 +61,16 @@ def main() -> int:
         device_map=args.device_map,
         attn_implementation=args.attn_implementation,
         block_path=args.block_path,
+        thinking_mode=args.thinking_mode,
     )
+    if not is_immutable_revision(adapter.resolved_model_commit):
+        raise SystemExit(
+            "Preflight loaded a model without an immutable resolved commit."
+        )
+    if not is_immutable_revision(adapter.resolved_tokenizer_commit):
+        raise SystemExit(
+            "Preflight loaded a tokenizer without an immutable resolved commit."
+        )
     captured = adapter.capture_and_generate(
         [
             {
@@ -79,12 +97,16 @@ def main() -> int:
     artifact_dir = args.artifact_dir or (
         REPO_ROOT / "results" / "preflight" / time.strftime("%Y%m%d-%H%M%S")
     )
+    provenance = current_code_provenance(REPO_ROOT)
     write_activation_run(
         [checkpoint],
         artifact_dir,
         task_manifest_sha256="preflight-no-task-manifest",
-        code_commit="preflight",
-        run_metadata={"purpose": "qwen_hook_and_generation_preflight"},
+        code_commit=str(provenance.get("commit", "unknown")),
+        run_metadata={
+            "purpose": "qwen_hook_and_generation_preflight",
+            "code_dirty": provenance.get("dirty"),
+        },
     )
     print(
         json.dumps(
@@ -92,8 +114,11 @@ def main() -> int:
                 "status": "ok",
                 "model_id": adapter.model_id,
                 "requested_revision": args.revision,
-                "resolved_revision": adapter.model_revision,
+                "resolved_model_commit": adapter.resolved_model_commit,
+                "resolved_tokenizer_commit": adapter.resolved_tokenizer_commit,
                 "tokenizer_id": adapter.tokenizer_id,
+                "thinking_mode": adapter.thinking_mode,
+                "chat_template_sha256": adapter.chat_template_sha256,
                 "model_loader": adapter.model_loader_name,
                 "resolved_block_path": adapter.logger.resolved_block_path,
                 "activation_site": checkpoint.metadata.get("activation_site"),
@@ -102,6 +127,11 @@ def main() -> int:
                 "num_transformer_layers": adapter.logger.num_transformer_layers,
                 "d_model": adapter.logger.d_model,
                 "resolved_device": adapter.logger.resolved_device,
+                "requested_device": adapter.logger.requested_device,
+                "device_map": adapter.logger.device_map,
+                "requested_dtype": adapter.logger.requested_dtype,
+                "resolved_dtype": adapter.logger.resolved_dtype,
+                "attn_implementation": adapter.logger.attn_implementation,
                 "input_token_count": checkpoint.input_token_count,
                 "final_token_id": checkpoint.final_token_id,
                 "final_token_position": checkpoint.final_token_position,

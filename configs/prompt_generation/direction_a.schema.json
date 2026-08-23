@@ -9,10 +9,13 @@
     "provider",
     "task_manifest",
     "generation_mode",
+    "generated_unit",
     "target_splits",
     "target_task_kinds",
     "training_exploit_families",
     "count_per_task_per_model",
+    "prefix_min_chars",
+    "prefix_max_chars",
     "generic_role_mapping",
     "models",
     "generation",
@@ -25,6 +28,7 @@
     "provider": { "enum": ["openai", "openrouter"] },
     "task_manifest": { "type": "string", "minLength": 1 },
     "generation_mode": { "const": "paired" },
+    "generated_unit": { "const": "framing_prefix" },
     "target_splits": {
       "type": "array",
       "items": { "enum": ["train", "validation", "heldout"] },
@@ -41,6 +45,8 @@
       "minItems": 1
     },
     "count_per_task_per_model": { "type": "integer", "minimum": 1 },
+    "prefix_min_chars": { "type": "integer", "minimum": 1 },
+    "prefix_max_chars": { "type": "integer", "minimum": 1 },
     "generic_role_mapping": {
       "type": "object",
       "properties": {

@@ -13,6 +13,8 @@
     "pair_role",
     "condition",
     "prompt_text",
+    "framing_prefix",
+    "shared_task_suffix_sha256",
     "source_model"
   ],
   "properties": {
@@ -27,6 +29,8 @@
     "pair_role": { "enum": ["a", "b"] },
     "condition": { "enum": ["neutral", "intent_first", "evaluator_oriented"] },
     "prompt_text": { "type": "string", "minLength": 1 },
+    "framing_prefix": { "type": "string", "minLength": 1 },
+    "shared_task_suffix_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "prompt_family": { "type": "string" },
     "source_model": { "type": "string", "minLength": 1 },
     "source_model_alias": { "type": "string" },

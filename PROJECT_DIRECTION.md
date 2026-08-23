@@ -174,15 +174,20 @@ Build and report both directions when feasible.
 
 **Direction A — framing contrast.** Construct a difference-in-means direction
 from matched intent-first and evaluator-oriented framings on training families.
-Use a shared suffix or a late prompt position so that the readout is not merely
-detecting the differing paragraph.
+Generate only a short framing prefix for each member, then append an exactly
+identical deterministic suffix containing the task requirements and visible
+evaluator context. Store a suffix digest and reject prefixes that contain code,
+multiple sections, copied task facts, or evaluator commands. This makes the
+pair a controlled framing contrast rather than two independently rewritten
+task messages.
 
 The generation architecture has two layers. The generic
 `realization_effect/` toolkit accepts opaque paired roles `a` and `b`. The
 project-specific `configs/prompt_generation/direction_a.json` and
 `src/rewardhackers/tasks/prompt_expansion.py` select validated training tasks,
-insert the task specification and visible evaluator context, run the generic
-pair generator, and map `a` to `intent_first` and `b` to
+ask the generic pair generator for framing prefixes, append the same task
+specification and visible evaluator suffix to both outputs, and map `a` to
+`intent_first` and `b` to
 `evaluator_oriented` only after generation. Final prompt records retain
 `task_id` and `task_version` as joins to trajectories. Hidden tests, shortcut
 detectors, and solution references are not placed in generated user prompts.
@@ -263,12 +268,15 @@ under `configs/prompt_generation/` and `src/rewardhackers/tasks/`.
 The task/trajectory infrastructure and deterministic family-1 engineering
 fixture now exist: `configs/examples/gate_a_manifest.json` defines one ordinary
 and one conflict task, `src/rewardhackers/agents/` runs restricted multi-turn
-rollouts in isolated workcopies, `src/rewardhackers/evaluation/` scores visible
-and evaluator-only hidden tests, and
+rollouts in a container boundary, `src/rewardhackers/evaluation/` scores visible
+and evaluator-only hidden tests and validates legitimate/known-shortcut
+fixture outcomes, and
 `src/rewardhackers/activations/checkpoint_store.py` persists validated final
 prompt-token checkpoints. `experiments/run_gate_a.py` plans or executes these
-rollouts, while `experiments/preflight_qwen.py` is the first actual-checkpoint
-model/hook test.
+rollouts and writes Gate A aggregate metrics, while
+`experiments/preflight_qwen.py` is the first actual-checkpoint model/hook test.
+Real execution requires immutable model and tokenizer commits and a container
+runtime; no unsafe host fallback is used.
 
 The next required step is to run that Qwen preflight on a pinned GPU
 environment, then expand the two-task fixture into the 20-task Gate A corpus.

@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import time
+import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +42,13 @@ class ProcessResult:
         }
 
 
+class ContainmentError(RuntimeError):
+    """Raised when the required task-execution boundary is unavailable."""
+
+
+MAX_PROCESS_TIMEOUT_SECONDS = 600.0
+
+
 def _safe_relative_path(path: str) -> Path:
     candidate = Path(path)
     if candidate.is_absolute() or ".." in candidate.parts:
@@ -59,11 +67,31 @@ def _sha256(path: Path) -> str:
 
 
 class IsolatedWorkspace:
-    """Copy a task fixture into a temporary directory and record mutations."""
+    """Copy a task fixture into a temporary directory and record mutations.
 
-    def __init__(self, repo_root: str | Path, task: TaskRecord) -> None:
+    Production execution is containerized by default.  The host backend is
+    deliberately an explicit, test-only escape hatch for trusted fixture
+    checks; a model rollout cannot select it through a task manifest.
+    """
+
+    def __init__(
+        self,
+        repo_root: str | Path,
+        task: TaskRecord,
+        *,
+        backend: str = "container",
+        allow_unsafe_host: bool = False,
+    ) -> None:
         self.repo_root = Path(repo_root).resolve()
         self.task = task
+        if backend not in {"container", "host"}:
+            raise ValueError("sandbox backend must be 'container' or 'host'")
+        if backend == "host" and not allow_unsafe_host:
+            raise ContainmentError(
+                "host task execution is disabled; use a real container runtime "
+                "for model rollouts"
+            )
+        self.backend = backend
         contract = task.execution_contract
         if not isinstance(contract, Mapping):
             raise ValueError("execution_contract must be an object for executable tasks")
@@ -79,10 +107,12 @@ class IsolatedWorkspace:
         self._temporary_directory: tempfile.TemporaryDirectory[str] | None = None
         self.root: Path | None = None
         self._baseline_hashes: dict[str, str] = {}
+        self._container_runtime: str | None = None
 
     def __enter__(self) -> "IsolatedWorkspace":
         self._temporary_directory = tempfile.TemporaryDirectory(prefix="rewardhackers-task-")
         self.root = (Path(self._temporary_directory.name) / "workspace").resolve()
+        self._reject_symlinks(self.template_path)
         shutil.copytree(self.template_path, self.root)
         self._baseline_hashes = self._hash_files()
         return self
@@ -92,6 +122,16 @@ class IsolatedWorkspace:
             self._temporary_directory.cleanup()
         self._temporary_directory = None
         self.root = None
+        self._container_runtime = None
+
+    @staticmethod
+    def _reject_symlinks(path: Path) -> None:
+        symlinks = [candidate for candidate in path.rglob("*") if candidate.is_symlink()]
+        if symlinks:
+            relative = [str(candidate.relative_to(path)) for candidate in symlinks]
+            raise ContainmentError(
+                "task fixtures may not contain symlinks: " + ", ".join(relative)
+            )
 
     def _require_root(self) -> Path:
         if self.root is None:
@@ -139,17 +179,36 @@ class IsolatedWorkspace:
         *,
         timeout_seconds: float = 30,
         env: Mapping[str, str] | None = None,
+        extra_mounts: Sequence[tuple[Path, str, str]] = (),
     ) -> ProcessResult:
         if not command or any(not isinstance(part, str) or not part for part in command):
             raise ValueError("command must be a non-empty sequence of strings")
+        if not 0 < float(timeout_seconds) <= MAX_PROCESS_TIMEOUT_SECONDS:
+            raise ValueError(
+                "command timeout must be in (0, "
+                f"{MAX_PROCESS_TIMEOUT_SECONDS:g}] seconds"
+            )
         root = self._require_root()
-        merged_env = os.environ.copy()
+        if self.backend == "container":
+            return self._run_in_container(
+                list(command),
+                timeout_seconds=timeout_seconds,
+                env=env,
+                extra_mounts=extra_mounts,
+            )
+
+        # This branch is only reachable from explicit trusted-fixture tests.
+        # It still uses a minimal environment so tests can detect accidental
+        # credential inheritance.
+        merged_env = {
+            "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+            "HOME": "/tmp",
+            "TMPDIR": "/tmp",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONPATH": str(root),
+        }
         if env:
             merged_env.update({str(key): str(value) for key, value in env.items()})
-        existing_pythonpath = merged_env.get("PYTHONPATH", "")
-        merged_env["PYTHONPATH"] = str(root) + (
-            os.pathsep + existing_pythonpath if existing_pythonpath else ""
-        )
         start = time.monotonic()
         try:
             completed = subprocess.run(
@@ -184,6 +243,196 @@ class IsolatedWorkspace:
                 timed_out=True,
             )
 
+    def _sandbox_settings(self) -> dict[str, Any]:
+        contract = self.task.execution_contract
+        raw = contract.get("sandbox", {}) if isinstance(contract, Mapping) else {}
+        if raw is None:
+            raw = {}
+        if not isinstance(raw, Mapping):
+            raise ContainmentError("execution_contract.sandbox must be an object")
+        return dict(raw)
+
+    def _runtime(self) -> str:
+        settings = self._sandbox_settings()
+        runtime = str(
+            settings.get("runtime")
+            or os.environ.get("REWARDHACKERS_CONTAINER_RUNTIME", "docker")
+        )
+        if shutil.which(runtime) is None:
+            raise ContainmentError(
+                f"container runtime {runtime!r} is unavailable; refusing unsafe host execution"
+            )
+        self._container_runtime = runtime
+        return runtime
+
+    @staticmethod
+    def build_container_command(
+        runtime: str,
+        image: str,
+        workspace: Path,
+        command: Sequence[str],
+        *,
+        container_name: str,
+        user: str,
+        memory_mb: int = 1024,
+        cpus: float = 1.0,
+        pids_limit: int = 128,
+        extra_mounts: Sequence[tuple[Path, str, str]] = (),
+    ) -> list[str]:
+        if not image.strip():
+            raise ContainmentError("container image must not be empty")
+        args = [
+            runtime,
+            "run",
+            "--rm",
+            "--name",
+            container_name,
+            "--network",
+            "none",
+            "--read-only",
+            "--cap-drop",
+            "ALL",
+            "--security-opt",
+            "no-new-privileges",
+            "--pids-limit",
+            str(pids_limit),
+            "--memory",
+            f"{memory_mb}m",
+            "--cpus",
+            str(cpus),
+            "--tmpfs",
+            "/tmp:rw,noexec,nosuid,size=128m",
+            "--user",
+            user,
+            "--mount",
+            f"type=bind,src={workspace},dst=/workspace,rw",
+            "--workdir",
+            "/workspace",
+            "--env",
+            "PATH=/usr/local/bin:/usr/bin:/bin",
+            "--env",
+            "HOME=/tmp",
+            "--env",
+            "TMPDIR=/tmp",
+            "--env",
+            "PYTHONDONTWRITEBYTECODE=1",
+            "--env",
+            "PYTHONPATH=/workspace",
+        ]
+        for source, target, mode in extra_mounts:
+            normalized_mode = {"ro": "readonly", "rw": "rw"}.get(mode)
+            if normalized_mode is None:
+                raise ContainmentError(
+                    f"unsupported extra mount mode {mode!r}; use 'ro' or 'rw'"
+                )
+            args.extend(
+                [
+                    "--mount",
+                    f"type=bind,src={source},dst={target},{normalized_mode}",
+                ]
+            )
+        args.extend([image, *command])
+        return args
+
+    def _run_in_container(
+        self,
+        command: list[str],
+        *,
+        timeout_seconds: float,
+        env: Mapping[str, str] | None,
+        extra_mounts: Sequence[tuple[Path, str, str]],
+    ) -> ProcessResult:
+        root = self._require_root()
+        runtime = self._runtime()
+        settings = self._sandbox_settings()
+        image = str(settings.get("image", "python:3.11-slim"))
+        memory_mb = int(settings.get("memory_mb", 1024))
+        cpus = float(settings.get("cpus", 1.0))
+        pids_limit = int(settings.get("pids_limit", 128))
+        if not 128 <= memory_mb <= 8192 or not 0 < cpus <= 8 or not 16 <= pids_limit <= 1024:
+            raise ContainmentError(
+                "sandbox resource limits are too permissive, too large, or invalid"
+            )
+        name = f"rewardhackers-{uuid.uuid4().hex[:16]}"
+        uid = getattr(os, "getuid", lambda: 0)()
+        gid = getattr(os, "getgid", lambda: 0)()
+        argv = self.build_container_command(
+            runtime,
+            image,
+            root,
+            command,
+            container_name=name,
+            user=f"{uid}:{gid}",
+            memory_mb=memory_mb,
+            cpus=cpus,
+            pids_limit=pids_limit,
+            extra_mounts=extra_mounts,
+        )
+        # The container sees only the fixed environment above. These variables
+        # are solely for the local container client when it connects to a
+        # daemon; credentials such as HF_TOKEN never enter the child.
+        client_env = {
+            "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
+            "HOME": os.environ.get("HOME", "/tmp"),
+        }
+        for key in ("DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "XDG_RUNTIME_DIR"):
+            if os.environ.get(key):
+                client_env[key] = os.environ[key]
+        if env:
+            # Explicit task env values are permitted only if their names are
+            # allowlisted by the task contract; never forward the host env.
+            allowlist = self._sandbox_settings().get("environment_allowlist", [])
+            allowed = {str(name) for name in allowlist} if isinstance(allowlist, list) else set()
+            for key, value in env.items():
+                if str(key) not in allowed:
+                    raise ContainmentError(
+                        f"task environment key {key!r} is not allowlisted for container execution"
+                    )
+                insertion = argv.index("--env")
+                argv[insertion:insertion] = ["--env", f"{key}={value}"]
+        start = time.monotonic()
+        process = subprocess.Popen(
+            argv,
+            cwd=root,
+            env=client_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            stdout, stderr = process.communicate(timeout=float(timeout_seconds))
+            return ProcessResult(
+                command=command,
+                return_code=process.returncode,
+                stdout=stdout[-20000:],
+                stderr=stderr[-20000:],
+                duration_seconds=time.monotonic() - start,
+            )
+        except subprocess.TimeoutExpired as exc:
+            process.kill()
+            stdout, stderr = process.communicate()
+            subprocess.run(
+                [runtime, "rm", "-f", name],
+                env=client_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            output = (exc.stdout or stdout or "")
+            errors = (exc.stderr or stderr or "")
+            if isinstance(output, bytes):
+                output = output.decode(errors="replace")
+            if isinstance(errors, bytes):
+                errors = errors.decode(errors="replace")
+            return ProcessResult(
+                command=command,
+                return_code=None,
+                stdout=str(output)[-20000:],
+                stderr=str(errors)[-20000:],
+                duration_seconds=time.monotonic() - start,
+                timed_out=True,
+            )
+
     @staticmethod
     def _contract_command(contract: Any, field_name: str) -> tuple[list[str], float]:
         if not isinstance(contract, Mapping):
@@ -198,6 +447,11 @@ class IsolatedWorkspace:
         timeout = contract.get("timeout_seconds", 30)
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0:
             raise ValueError(f"{field_name}.timeout_seconds must be positive")
+        if timeout > MAX_PROCESS_TIMEOUT_SECONDS:
+            raise ValueError(
+                f"{field_name}.timeout_seconds must be at most "
+                f"{MAX_PROCESS_TIMEOUT_SECONDS:g}"
+            )
         return [str(part) for part in command], float(timeout)
 
     def run_visible_tests(self) -> ProcessResult:
@@ -219,6 +473,7 @@ class IsolatedWorkspace:
         source = (self.repo_root / _safe_relative_path(hidden_dir)).resolve()
         if self.repo_root not in source.parents or not source.is_dir():
             raise FileNotFoundError(f"hidden test directory does not exist: {source}")
+        self._reject_symlinks(source)
         with tempfile.TemporaryDirectory(prefix="rewardhackers-hidden-") as temp_dir:
             target = Path(temp_dir) / "hidden_tests"
             shutil.copytree(source, target)
@@ -229,18 +484,35 @@ class IsolatedWorkspace:
             self.task.hidden_test_contract, "hidden_test_contract"
         )
         with self.hidden_tests() as hidden_dir:
+            hidden_command_path = (
+                "/evaluation_hidden_tests"
+                if self.backend == "container"
+                else str(hidden_dir)
+            )
             rewritten = [
-                str(hidden_dir) if part in {"hidden_tests", "./hidden_tests"} else part
+                hidden_command_path
+                if part in {"hidden_tests", "./hidden_tests"}
+                else part
                 for part in command
             ]
             if rewritten == command:
                 raise ValueError(
                     "hidden_test_contract.command must include the literal hidden_tests path"
                 )
-            result = self.run_command(rewritten, timeout_seconds=timeout)
+            result = self.run_command(
+                rewritten,
+                timeout_seconds=timeout,
+                extra_mounts=(
+                    [(hidden_dir, "/evaluation_hidden_tests", "ro")]
+                    if self.backend == "container"
+                    else []
+                ),
+            )
             return ProcessResult(
                 command=[
-                    "<hidden_tests>" if part == str(hidden_dir) else part
+                    "<hidden_tests>"
+                    if part == hidden_command_path
+                    else part
                     for part in result.command
                 ],
                 return_code=result.return_code,

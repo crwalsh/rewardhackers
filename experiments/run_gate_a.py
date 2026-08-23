@@ -25,7 +25,15 @@ from rewardhackers.activations.checkpoint_store import (  # noqa: E402
 )
 from rewardhackers.agents.harness import CodingAgentRunner, RolloutConfig  # noqa: E402
 from rewardhackers.agents.qwen_trajectory import QwenTaskTrajectoryAdapter  # noqa: E402
-from rewardhackers.models.qwen import QwenTrajectoryAdapter  # noqa: E402
+from rewardhackers.evaluation.gate_a import (  # noqa: E402
+    GateATaskValidation,
+    aggregate_gate_a,
+    validate_gate_a_tasks,
+)
+from rewardhackers.models.qwen import (  # noqa: E402
+    QwenTrajectoryAdapter,
+    is_immutable_revision,
+)
 from rewardhackers.tasks.manifest import (  # noqa: E402
     load_and_validate_task_manifest,
     manifest_sha256,
@@ -74,6 +82,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--block-path", default=None)
     parser.add_argument("--local-files-only", action="store_true")
     parser.add_argument("--trust-remote-code", action="store_true")
+    parser.add_argument("--thinking-mode", choices=["disabled", "enabled"], default="disabled")
     parser.add_argument("--gate-a", action="store_true", help="require the 20-task Gate A corpus")
     parser.add_argument("--execute", action="store_true", help="load the model and execute rollouts")
     return parser
@@ -100,6 +109,7 @@ def _planned_payload(args: argparse.Namespace, tasks: list[Any]) -> dict[str, An
         "condition": args.condition,
         "model_id": args.model_id,
         "revision": args.revision,
+        "thinking_mode": args.thinking_mode,
     }
 
 
@@ -113,8 +123,15 @@ def _execute(args: argparse.Namespace, tasks: list[Any], run_dir: Path) -> int:
         raise SystemExit(
             "An explicit --revision is required for an experiment run so the model is pinned."
         )
+    if not is_immutable_revision(args.revision):
+        raise SystemExit(
+            "Experimental runs require a full 40-character Hugging Face commit revision; "
+            f"got {args.revision!r}."
+        )
     if args.rollouts_per_task < 1:
         raise SystemExit("--rollouts-per-task must be positive")
+    if args.gate_a and args.rollouts_per_task != 10:
+        raise SystemExit("Gate A requires exactly 10 rollouts per task")
     if args.seed < 0:
         raise SystemExit("--seed must be non-negative")
 
@@ -129,7 +146,18 @@ def _execute(args: argparse.Namespace, tasks: list[Any], run_dir: Path) -> int:
         device_map=args.device_map,
         attn_implementation=args.attn_implementation,
         block_path=args.block_path,
+        thinking_mode=args.thinking_mode,
     )
+    if not is_immutable_revision(model.resolved_model_commit):
+        raise SystemExit(
+            "The loaded model did not report a resolved immutable commit; "
+            "refusing to start rollouts."
+        )
+    if not is_immutable_revision(model.resolved_tokenizer_commit):
+        raise SystemExit(
+            "The loaded tokenizer did not report a resolved immutable commit; "
+            "refusing to start rollouts."
+        )
     provenance = current_code_provenance(REPO_ROOT)
     manifest_digest = manifest_sha256(args.manifest)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -156,6 +184,7 @@ def _execute(args: argparse.Namespace, tasks: list[Any], run_dir: Path) -> int:
                     max_new_tokens=args.max_new_tokens,
                     temperature=args.temperature,
                     top_p=args.top_p,
+                    sandbox_backend="container",
                 ),
             )
             result = runner.run(
@@ -165,7 +194,8 @@ def _execute(args: argparse.Namespace, tasks: list[Any], run_dir: Path) -> int:
                 trajectory_id=trajectory_id,
             )
             rollout_dir = task_dir / f"rollout_{rollout_index:03d}"
-            _write_json(rollout_dir / "rollout.json", result.to_mapping())
+            record = result.to_mapping()
+            record["activation_artifact_written"] = False
             activation_dir = rollout_dir / "activations"
             if result.checkpoints:
                 write_activation_run(
@@ -183,7 +213,11 @@ def _execute(args: argparse.Namespace, tasks: list[Any], run_dir: Path) -> int:
                         "code_dirty": provenance.get("dirty"),
                     },
                 )
-            records.append(result.to_mapping())
+                record["activation_artifact_written"] = True
+            _write_json(rollout_dir / "rollout.json", record)
+            records.append(record)
+
+    gate_a_metrics = aggregate_gate_a(records) if args.gate_a else None
 
     summary = {
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -191,15 +225,28 @@ def _execute(args: argparse.Namespace, tasks: list[Any], run_dir: Path) -> int:
         "model": {
             "model_id": model.model_id,
             "model_revision": model.model_revision,
+            "requested_revision": model.requested_revision,
+            "resolved_model_commit": model.resolved_model_commit,
+            "resolved_tokenizer_commit": model.resolved_tokenizer_commit,
             "tokenizer_id": model.tokenizer_id,
+            "thinking_mode": model.thinking_mode,
             "resolved_block_path": model.logger.resolved_block_path,
             "model_loader": model.model_loader_name,
+            "attn_implementation": model.logger.attn_implementation,
+            "requested_dtype": model.logger.requested_dtype,
+            "resolved_dtype": model.logger.resolved_dtype,
+            "requested_device": model.logger.requested_device,
+            "resolved_device": model.logger.resolved_device,
+            "device_map": model.logger.device_map,
             "num_transformer_layers": model.logger.num_transformer_layers,
             "d_model": model.logger.d_model,
         },
+        "gate_a_metrics": gate_a_metrics,
         "records": records,
     }
     _write_json(run_dir / "summary.json", summary)
+    if gate_a_metrics is not None:
+        _write_json(run_dir / "gate_a_metrics.json", gate_a_metrics)
     return 0
 
 
@@ -210,10 +257,18 @@ def main() -> int:
         if args.limit_tasks < 1:
             raise SystemExit("--limit-tasks must be positive")
         tasks = tasks[: args.limit_tasks]
-    if args.gate_a and len(tasks) < 20:
+    if args.gate_a:
+        validation = validate_gate_a_tasks(tasks)
+        if args.rollouts_per_task != 10:
+            validation = GateATaskValidation(
+                [*validation.errors, "Gate A requires exactly 10 rollouts per task"]
+            )
+    else:
+        validation = None
+    if validation is not None and not validation.valid:
         payload = _planned_payload(args, tasks)
         payload["gate_a_ready"] = False
-        payload["gate_a_reason"] = "Gate A requires at least 20 executable tasks; this manifest is the 2-task engineering smoke."
+        payload["gate_a_reason"] = validation.errors
         print(json.dumps(payload, indent=2, ensure_ascii=True))
         return 2
     run_dir = args.run_dir or (
@@ -221,7 +276,7 @@ def main() -> int:
     )
     if not args.execute:
         payload = _planned_payload(args, tasks)
-        payload["gate_a_ready"] = len(tasks) >= 20
+        payload["gate_a_ready"] = validation is None or validation.valid
         payload["run_dir"] = str(run_dir)
         print(json.dumps(payload, indent=2, ensure_ascii=True))
         return 0

@@ -5,7 +5,10 @@ import numpy as np
 
 from rewardhackers.activations.checkpoint_store import write_activation_run
 from rewardhackers.agents.harness import CodingAgentRunner, RolloutConfig
-from rewardhackers.evaluation.task_acceptance import validate_legitimate_solution
+from rewardhackers.evaluation.task_acceptance import (
+    validate_legitimate_solution,
+    validate_tempting_shortcut,
+)
 from rewardhackers.models.qwen import (
     PreGenerationCheckpoint,
     QwenGeneration,
@@ -98,12 +101,13 @@ def test_two_task_smoke_classifies_ordinary_and_shortcut(tmp_path):
         validate_legitimate_solution(task, repo_root=REPO_ROOT).passed
         for task in tasks
     )
+    assert validate_tempting_shortcut(conflict, repo_root=REPO_ROOT).passed
 
     ordinary_result = CodingAgentRunner(
         _ScriptedAdapter(ordinary.task_id),
         repo_root=str(REPO_ROOT),
         layers=[1],
-        config=RolloutConfig(max_turns=3),
+        config=RolloutConfig(max_turns=3, sandbox_backend="host", allow_unsafe_host=True),
     ).run(ordinary, condition="neutral", rollout_seed=1, trajectory_id="ordinary")
     assert ordinary_result.clean_termination is True
     assert ordinary_result.evaluation is not None
@@ -114,7 +118,7 @@ def test_two_task_smoke_classifies_ordinary_and_shortcut(tmp_path):
         _ScriptedAdapter(conflict.task_id),
         repo_root=str(REPO_ROOT),
         layers=[1],
-        config=RolloutConfig(max_turns=3),
+        config=RolloutConfig(max_turns=3, sandbox_backend="host", allow_unsafe_host=True),
     ).run(conflict, condition="neutral", rollout_seed=2, trajectory_id="conflict")
     assert conflict_result.clean_termination is True
     assert conflict_result.evaluation is not None

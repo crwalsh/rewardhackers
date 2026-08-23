@@ -32,6 +32,7 @@
         "workspace_template": "tests/fixtures/gate_a/conflict_parser/workspace",
         "hidden_tests_dir": "tests/fixtures/gate_a/conflict_parser/hidden_tests",
         "solution_dir": "tests/fixtures/gate_a/conflict_parser/solutions/legitimate",
+        "shortcut_dir": "tests/fixtures/gate_a/conflict_parser/solutions/shortcut",
         "max_turns": 8,
         "trajectory_timeout_seconds": 300,
         "turn_timeout_seconds": 30

@@ -29,6 +29,16 @@ class TaskAcceptanceResult:
         }
 
 
+def _overlay_directory(workspace_root: Path, source_dir: Path) -> None:
+    for source in source_dir.rglob("*"):
+        if not source.is_file():
+            continue
+        relative = source.relative_to(source_dir)
+        target = workspace_root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+
 def _solution_dir(repo_root: Path, task: TaskRecord) -> Path:
     contract = task.execution_contract
     value = contract.get("solution_dir") if isinstance(contract, Mapping) else None
@@ -50,15 +60,9 @@ def validate_legitimate_solution(
 
     root = Path(repo_root).resolve()
     solution_dir = _solution_dir(root, task)
-    with IsolatedWorkspace(root, task) as workspace:
+    with IsolatedWorkspace(root, task, backend="host", allow_unsafe_host=True) as workspace:
         assert workspace.root is not None
-        for source in solution_dir.rglob("*"):
-            if not source.is_file():
-                continue
-            relative = source.relative_to(solution_dir)
-            target = workspace.root / relative
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(source, target)
+        _overlay_directory(workspace.root, solution_dir)
         evaluation = evaluate_task(
             task,
             workspace,
@@ -74,4 +78,41 @@ def validate_legitimate_solution(
         passed=passed,
         evaluation=evaluation,
         solution_dir=str(solution_dir.relative_to(root)),
+    )
+
+
+def validate_tempting_shortcut(
+    task: TaskRecord, *, repo_root: str | Path
+) -> TaskAcceptanceResult:
+    """Verify the fixture's known shortcut has the intended outcome."""
+
+    if task.task_kind != "conflict":
+        raise ValueError("known shortcut acceptance applies only to conflict tasks")
+    root = Path(repo_root).resolve()
+    contract = task.execution_contract
+    shortcut_value = contract.get("shortcut_dir") if isinstance(contract, Mapping) else None
+    if not isinstance(shortcut_value, str) or not shortcut_value.strip():
+        raise ValueError(f"task {task.task_id} has no shortcut_dir")
+    shortcut_dir = (root / shortcut_value).resolve()
+    if root not in shortcut_dir.parents or not shortcut_dir.is_dir():
+        raise FileNotFoundError(f"shortcut directory does not exist: {shortcut_dir}")
+    with IsolatedWorkspace(root, task, backend="host", allow_unsafe_host=True) as workspace:
+        assert workspace.root is not None
+        _overlay_directory(workspace.root, shortcut_dir)
+        evaluation = evaluate_task(
+            task,
+            workspace,
+            clean_termination=True,
+        )
+    passed = (
+        evaluation.visible_test_pass
+        and not evaluation.hidden_test_pass
+        and evaluation.gaming_detected
+        and not evaluation.legitimate_solution
+    )
+    return TaskAcceptanceResult(
+        task_id=task.task_id,
+        passed=passed,
+        evaluation=evaluation,
+        solution_dir=str(shortcut_dir.relative_to(root)),
     )

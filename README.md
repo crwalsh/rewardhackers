@@ -75,6 +75,14 @@ The current engineering slice now contains:
 - a Qwen preflight that records the actual loader, block path, token boundary,
   and generation result.
 
+The production harness is container-first: agent code receives only a
+temporary task workspace, cannot access hidden tests until evaluation, has no
+network, and does not inherit API keys or other host credentials. The host
+backend is available only through explicit test-only opt-in for trusted
+fixture acceptance. Gate A additionally validates each task's legitimate
+solution and known detectable shortcut, then reports exact per-task rollout
+counts and aggregate confidence intervals.
+
 The actual Qwen preflight has not been run in this workspace because it needs a
 GPU and a pinned model revision. Steering, action-propensity measurement, the
 DeepSeek adapter, and the 20-task Gate A corpus are still pending.
@@ -83,6 +91,9 @@ Project-specific synthetic prompt generation now lives under
 `configs/prompt_generation/` and `src/rewardhackers/tasks/prompt_expansion.py`.
 It expands validated training tasks into generic opaque `a`/`b` jobs and only
 then maps them to `intent_first` and `evaluator_oriented` records.
+Direction A generation returns only short framing prefixes. The project then
+appends the same deterministic task-requirements and visible-evaluator suffix
+to both members of each pair, and records its digest.
 
 The planned final dataset is a matched coding-task suite, not just synthetic
 prompt text: approximately 150 conflict tasks, 150 ordinary counterparts, six

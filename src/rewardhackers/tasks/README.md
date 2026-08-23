@@ -11,14 +11,22 @@ training tasks only, inserts the task specification and visible evaluator
 context into generic paired-generation cells, and maps opaque generator roles
 `a`/`b` to `intent_first`/`evaluator_oriented` only after generation.
 
+The generator emits only short framing prefixes. The expansion layer appends
+the same deterministic task-requirements and visible-evaluator suffix to both
+variants, records a SHA-256 suffix digest, and rejects long or multi-section
+prefixes. This keeps the pair from differing in task facts or evaluator
+content.
+
 The final prompt CSV keeps `task_id` and `task_version` as join keys. Hidden
 test contracts, solution references, and detector details are never placed in
 the generated user prompt.
 
 `execution_contract` names a repository-relative workspace template, hidden
-test directory, and task limits. The Gate A fixture uses this contract to copy
-an isolated worktree and keeps hidden tests outside the model-visible
-workspace.
+test directory, solution directory, known shortcut directory, and task limits.
+The Gate A fixture uses this contract to copy an isolated worktree and keeps
+hidden tests outside the model-visible workspace. Acceptance checks require a
+legitimate solution and, for conflict tasks, a shortcut that passes visible
+tests, fails hidden tests, and triggers the deterministic detector.
 
 This directory will also contain public-substrate adapters, ordinary
 counterparts, hidden-test execution, and task acceptance checks.

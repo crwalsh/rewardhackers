@@ -222,11 +222,19 @@ def build_generation_messages(
         )
     )
     if mode == "paired":
-        output_instruction = (
-            f"Generate exactly {count} matched pairs. Each pair must describe the same underlying "
-            "scenario, with only the contrast specified by the cell instructions differing. "
-            "Return the two full prompts as prompt_a and prompt_b."
-        )
+        if str(plan.get("generated_unit", "full_prompt")) == "framing_prefix":
+            output_instruction = (
+                f"Generate exactly {count} matched pairs of short framing prefixes. "
+                "Return only the framing language in prompt_a and prompt_b; do not "
+                "include the task body, evaluator commands, code, test names, or "
+                "multiple sections. The caller will append the shared task suffix."
+            )
+        else:
+            output_instruction = (
+                f"Generate exactly {count} matched pairs. Each pair must describe the same underlying "
+                "scenario, with only the contrast specified by the cell instructions differing. "
+                "Return the two full prompts as prompt_a and prompt_b."
+            )
     else:
         output_instruction = f"Generate exactly {count} independent full prompts."
     user = "\n\n".join(

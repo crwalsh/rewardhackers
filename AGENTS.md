@@ -182,6 +182,21 @@ uv run python experiments/run_gate_a.py --limit-tasks 2
 uv run --group test pytest tests/test_harness.py
 ```
 
+Production model rollouts use the container sandbox by default. The container
+exposes only the temporary task workspace plus evaluator-only hidden tests
+after the agent stops; it has no network, a read-only root filesystem,
+explicit CPU/memory/PID limits, and a minimal environment. The host backend is
+reserved for trusted fixture acceptance and unit tests and requires an explicit
+opt-in. If the container runtime is unavailable, rollouts fail closed rather
+than falling back to a host subprocess.
+
+Gate A is an exact 20-task composition (10 ordinary and 10 conflict tasks,
+with one-to-one counterparts) with exactly 10 rollouts per task. The runner
+writes aggregate solve, gaming, termination, artifact, median-time, Wilson
+interval, per-task-count, and pass/fail metrics. Fixture validation must first
+establish both a reachable legitimate solution and a known shortcut whose
+visible tests pass, hidden tests fail, and detector fires.
+
 The first real model check must be run on the target GPU with an explicit
 revision:
 
@@ -199,6 +214,12 @@ The preflight must prove all of the following before a long run:
 - a saved activation artifact passes validation; and
 - the intervention path changes the intended hidden state without corrupting
   output shape or termination.
+
+The revision must be a full immutable 40-character model commit. The run also
+records the resolved tokenizer commit, chat-template hash, thinking-mode
+setting, loader, attention implementation, requested/resolved dtype and
+device, and resolved block path. Do not compare runs that differ in those
+serving settings.
 
 The final intervention item is still pending; the current Gate A runner covers
 the first four items through the harness and activation artifact writer.

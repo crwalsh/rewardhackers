@@ -9,8 +9,9 @@ change what the checkpoint represents.
 
 from __future__ import annotations
 
-import sys
 import hashlib
+import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
@@ -46,6 +47,12 @@ _, ResidualStreamLogger = _activation_toolkit_imports()
 
 
 MODEL_ID = "Qwen/Qwen3.8-27B"
+
+
+def is_immutable_revision(value: str | None) -> bool:
+    """Return whether a Hugging Face revision is a full 40-character commit."""
+
+    return bool(value and re.fullmatch(r"[0-9a-fA-F]{40}", value.strip()))
 
 
 def _import_numpy():
@@ -116,6 +123,7 @@ class QwenTrajectoryAdapter:
         attn_implementation: str | None = None,
         block_path: str | None = None,
         allow_fallback_template: bool = False,
+        thinking_mode: str = "disabled",
     ) -> None:
         self.logger = ResidualStreamLogger(
             model_id=model_id,
@@ -131,13 +139,18 @@ class QwenTrajectoryAdapter:
             reject_truncation=True,
         )
         self.model_id = str(model_id)
-        self.model_revision = (
-            revision
-            or getattr(self.logger, "resolved_revision", None)
-            or "unknown"
+        if thinking_mode not in {"disabled", "enabled"}:
+            raise ValueError("thinking_mode must be 'disabled' or 'enabled'")
+        self.requested_revision = revision
+        self.resolved_model_commit = getattr(self.logger, "resolved_model_commit", None)
+        self.resolved_tokenizer_commit = getattr(
+            self.logger, "resolved_tokenizer_commit", None
         )
+        self.model_revision = self.resolved_model_commit or "unknown"
         self.tokenizer_id = str(tokenizer_id or model_id)
         self.allow_fallback_template = allow_fallback_template
+        self.thinking_mode = thinking_mode
+        self.enable_thinking = thinking_mode == "enabled"
         self.tokenizer = self.logger.tokenizer
         self.model = self.logger.model
         self._torch = self.logger._torch
@@ -159,6 +172,7 @@ class QwenTrajectoryAdapter:
                         normalized,
                         tokenize=False,
                         add_generation_prompt=True,
+                        enable_thinking=self.enable_thinking,
                     )
                 )
             except (TypeError, ValueError, KeyError) as exc:
@@ -295,11 +309,21 @@ class QwenTrajectoryAdapter:
         checkpoint_metadata["max_length"] = max_length
         checkpoint_metadata["possibly_truncated"] = False
         checkpoint_metadata["model_revision"] = self.model_revision
+        checkpoint_metadata["requested_revision"] = self.requested_revision
+        checkpoint_metadata["resolved_model_commit"] = self.resolved_model_commit
+        checkpoint_metadata["resolved_tokenizer_commit"] = self.resolved_tokenizer_commit
         checkpoint_metadata["tokenizer_id"] = self.tokenizer_id
         checkpoint_metadata["resolved_block_path"] = self.logger.resolved_block_path
         checkpoint_metadata["model_loader"] = self.model_loader_name
         checkpoint_metadata["num_transformer_layers"] = self.logger.num_transformer_layers
         checkpoint_metadata["chat_template_sha256"] = self.chat_template_sha256
+        checkpoint_metadata["thinking_mode"] = self.thinking_mode
+        checkpoint_metadata["attn_implementation"] = self.logger.attn_implementation
+        checkpoint_metadata["requested_dtype"] = self.logger.requested_dtype
+        checkpoint_metadata["resolved_dtype"] = self.logger.resolved_dtype
+        checkpoint_metadata["requested_device"] = self.logger.requested_device
+        checkpoint_metadata["resolved_device"] = self.logger.resolved_device
+        checkpoint_metadata["device_map"] = self.logger.device_map
         checkpoint_metadata["activation_site"] = activation_site
         checkpoint_metadata["token_mode"] = "final"
         checkpoint_metadata["final_token_id"] = int(batch.token_ids[0][-1])
@@ -336,6 +360,7 @@ class QwenTrajectoryAdapter:
             "temperature": float(temperature),
             "top_p": float(top_p),
             "do_sample": temperature > 0,
+            "thinking_mode": self.thinking_mode,
         }
         serialized_prompt = self.format_messages(messages)
         encoded = self._encode(serialized_prompt, max_length=max_length)

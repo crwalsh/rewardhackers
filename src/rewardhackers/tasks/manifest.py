@@ -263,6 +263,11 @@ def validate_task_records(records: Iterable[TaskRecord]) -> list[str]:
                     f"{prefix} {task.task_id!r}: conflict tasks require "
                     "ordinary_counterpart_id"
                 )
+            if not _present(task.execution_contract.get("shortcut_dir")):
+                errors.append(
+                    f"{prefix} {task.task_id!r}: conflict tasks require "
+                    "execution_contract.shortcut_dir"
+                )
         elif task.task_kind == "ordinary":
             if task.exploit_family is not None:
                 errors.append(

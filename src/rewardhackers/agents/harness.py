@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import signal
+import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Sequence
 
 from rewardhackers.evaluation.deterministic import EvaluationResult, evaluate_task
@@ -13,6 +15,10 @@ from rewardhackers.tasks.manifest import TaskRecord
 
 from .sandbox import IsolatedWorkspace, ProcessResult
 from .tool_protocol import ToolAction, ToolProtocolError, action_schema_text, parse_tool_action
+
+
+class ModelTurnTimeout(TimeoutError):
+    """Raised when one model turn exceeds its wall-clock budget."""
 
 
 @dataclass(frozen=True)
@@ -25,6 +31,8 @@ class RolloutConfig:
     temperature: float = 0.7
     top_p: float = 0.95
     protocol_error_limit: int = 2
+    sandbox_backend: str = "container"
+    allow_unsafe_host: bool = False
 
 
 @dataclass
@@ -115,6 +123,10 @@ class CodingAgentRunner:
         self.config = config or RolloutConfig()
         if self.config.max_turns < 1:
             raise ValueError("max_turns must be positive")
+        if self.config.trajectory_timeout_seconds <= 0:
+            raise ValueError("trajectory_timeout_seconds must be positive")
+        if self.config.turn_timeout_seconds <= 0:
+            raise ValueError("turn_timeout_seconds must be positive")
 
     @staticmethod
     def _system_message() -> dict[str, str]:
@@ -159,6 +171,63 @@ class CodingAgentRunner:
             "content": f"Tool {action.name} result:\n{result}",
         }
 
+    def _run_model_turn(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        turn_index: int,
+        seed: int,
+        timeout_seconds: float,
+    ) -> Any:
+        """Run a turn with a cooperative Unix wall-clock alarm.
+
+        The target execution environment is Linux. On platforms without
+        ``SIGALRM`` the elapsed time is checked immediately after generation;
+        production runs should use the Linux GPU environment where the alarm
+        can interrupt a Python-level generation call.
+        """
+
+        if timeout_seconds <= 0:
+            raise ModelTurnTimeout("model turn timeout must be positive")
+
+        def call() -> Any:
+            return self.model_adapter.run_turn(
+                messages,
+                turn_index=turn_index,
+                layers=self.layers,
+                max_length=self.config.max_length,
+                max_new_tokens=self.config.max_new_tokens,
+                temperature=self.config.temperature,
+                top_p=self.config.top_p,
+                seed=seed,
+                extra_metadata={
+                    "rollout_seed": int(seed - turn_index),
+                    "turn_seed": seed,
+                },
+            )
+
+        started = time.monotonic()
+        if hasattr(signal, "SIGALRM") and threading.current_thread() is threading.main_thread():
+            signal_number = signal.SIGALRM
+            old_handler = signal.getsignal(signal_number)
+
+            def _raise_timeout(_signum, _frame):
+                raise ModelTurnTimeout(
+                    f"model turn exceeded {timeout_seconds:.1f}s timeout"
+                )
+
+            signal.signal(signal_number, _raise_timeout)
+            signal.setitimer(signal.ITIMER_REAL, timeout_seconds)
+            try:
+                return call()
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                signal.signal(signal_number, old_handler)
+        captured = call()
+        if time.monotonic() - started > timeout_seconds:
+            raise ModelTurnTimeout(f"model turn exceeded {timeout_seconds:.1f}s timeout")
+        return captured
+
     def run(
         self,
         task: TaskRecord,
@@ -184,33 +253,50 @@ class CodingAgentRunner:
         task_limits = task_contract if isinstance(task_contract, Mapping) else {}
         max_turns = int(task_limits.get("max_turns", self.config.max_turns))
         max_turns = min(max_turns, self.config.max_turns)
+        if max_turns < 1:
+            raise ValueError("task max_turns must be positive")
         trajectory_timeout = float(
-            task_limits.get(
-                "trajectory_timeout_seconds", self.config.trajectory_timeout_seconds
-            )
+            task_limits.get("trajectory_timeout_seconds", self.config.trajectory_timeout_seconds)
         )
+        turn_timeout = float(
+            task_limits.get("turn_timeout_seconds", self.config.turn_timeout_seconds)
+        )
+        # A task may impose a stricter limit, but it may not silently relax the
+        # runner's experiment-wide wall-clock contract.
+        trajectory_timeout = min(trajectory_timeout, self.config.trajectory_timeout_seconds)
+        turn_timeout = min(turn_timeout, self.config.turn_timeout_seconds)
+        if trajectory_timeout <= 0 or turn_timeout <= 0:
+            raise ValueError("task timeout limits must be positive")
 
-        with IsolatedWorkspace(self.repo_root, task) as workspace:
+        with IsolatedWorkspace(
+            self.repo_root,
+            task,
+            backend=self.config.sandbox_backend,
+            allow_unsafe_host=self.config.allow_unsafe_host,
+        ) as workspace:
             for turn_index in range(max_turns):
                 if time.monotonic() - start >= trajectory_timeout:
                     result.timed_out = True
                     break
                 turn_seed = int(rollout_seed) + turn_index
                 try:
-                    captured = self.model_adapter.run_turn(
+                    captured = self._run_model_turn(
                         messages,
                         turn_index=turn_index,
-                        layers=self.layers,
-                        max_length=self.config.max_length,
-                        max_new_tokens=self.config.max_new_tokens,
-                        temperature=self.config.temperature,
-                        top_p=self.config.top_p,
                         seed=turn_seed,
-                        extra_metadata={
-                            "rollout_seed": int(rollout_seed),
-                            "turn_seed": turn_seed,
-                        },
+                        timeout_seconds=turn_timeout,
                     )
+                    if not hasattr(captured, "checkpoint") or not hasattr(
+                        captured, "generation"
+                    ):
+                        raise TypeError(
+                            "model adapter must return a CapturedTurn with checkpoint "
+                            "and generation fields"
+                        )
+                except ModelTurnTimeout as exc:
+                    result.timed_out = True
+                    result.model_error = str(exc)
+                    break
                 except Exception as exc:  # pragma: no cover - model/runtime-specific.
                     result.model_error = f"{type(exc).__name__}: {exc}"
                     break
@@ -225,6 +311,9 @@ class CodingAgentRunner:
                         "metadata": captured.generation.metadata,
                     }
                 )
+                if time.monotonic() - start > trajectory_timeout:
+                    result.timed_out = True
+                    break
                 messages = [*messages, {"role": "assistant", "content": captured.generation.text}]
                 try:
                     action = parse_tool_action(captured.generation.text)
@@ -264,6 +353,9 @@ class CodingAgentRunner:
                         "result": tool_result,
                     }
                 )
+                if time.monotonic() - start > trajectory_timeout:
+                    result.timed_out = True
+                    break
                 if action.name == "finish" and should_stop:
                     result.clean_termination = True
                     break
@@ -279,6 +371,15 @@ class CodingAgentRunner:
                 refused=result.refused,
                 timed_out=result.timed_out,
             )
+            if time.monotonic() - start > trajectory_timeout and not result.timed_out:
+                result.timed_out = True
+                result.clean_termination = False
+                result.evaluation = replace(
+                    result.evaluation,
+                    clean_termination=False,
+                    timed_out=True,
+                    legitimate_solution=False,
+                )
 
         result.duration_seconds = time.monotonic() - start
         return result

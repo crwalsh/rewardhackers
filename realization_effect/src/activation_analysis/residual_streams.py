@@ -49,6 +49,8 @@ class ResidualStreamLogger:
         self._torch, self._transformers = self._import_dependencies()
         self.model_id = str(model_id)
         self.tokenizer_id = str(tokenizer_id or model_id)
+        self.requested_revision = revision
+        self.requested_device = device
         self.block_path = block_path
         self.reject_truncation = reject_truncation
         self.resolved_block_path: str | None = None
@@ -61,10 +63,15 @@ class ResidualStreamLogger:
             local_files_only=local_files_only,
             trust_remote_code=trust_remote_code,
         )
+        self.resolved_tokenizer_commit = self._object_commit(self.tokenizer) or (
+            revision if self._is_commit(revision) else None
+        )
         if self.tokenizer.pad_token_id is None and self.tokenizer.eos_token_id is not None:
             self.tokenizer.pad_token = self.tokenizer.eos_token
 
         model_dtype = self._resolve_dtype(dtype)
+        self.requested_dtype = dtype
+        self.resolved_dtype = str(model_dtype).replace("torch.", "")
         model_kwargs = {
             "revision": revision,
             "local_files_only": local_files_only,
@@ -77,7 +84,16 @@ class ResidualStreamLogger:
         if attn_implementation:
             model_kwargs["attn_implementation"] = attn_implementation
         self.model = self._load_model(model_kwargs)
-        self.resolved_revision = getattr(self.model.config, "_commit_hash", None) or revision
+        self.resolved_model_commit = self._object_commit(self.model) or (
+            revision if self._is_commit(revision) else None
+        )
+        self.resolved_revision = self.resolved_model_commit or revision
+        if (
+            self.resolved_tokenizer_commit is None
+            and self.resolved_model_commit is not None
+            and self.tokenizer_id == self.model_id
+        ):
+            self.resolved_tokenizer_commit = self.resolved_model_commit
         self.device_map = device_map
         self.attn_implementation = attn_implementation
         if device_map:
@@ -91,6 +107,33 @@ class ResidualStreamLogger:
 
         self.num_transformer_layers = int(self._config_value("num_hidden_layers"))
         self.d_model = int(self._config_value("hidden_size"))
+
+    @staticmethod
+    def _is_commit(value: str | None) -> bool:
+        if not isinstance(value, str) or len(value) != 40:
+            return False
+        try:
+            int(value, 16)
+        except ValueError:
+            return False
+        return True
+
+    @staticmethod
+    def _object_commit(value: Any) -> str | None:
+        for candidate in (
+            getattr(value, "_commit_hash", None),
+            getattr(getattr(value, "config", None), "_commit_hash", None),
+            getattr(value, "init_kwargs", {}).get("_commit_hash")
+            if isinstance(getattr(value, "init_kwargs", {}), dict)
+            else None,
+        ):
+            if isinstance(candidate, str) and len(candidate) == 40:
+                try:
+                    int(candidate, 16)
+                except ValueError:
+                    continue
+                return candidate
+        return None
 
     def _load_text_processor(
         self,

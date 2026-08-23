@@ -6,6 +6,7 @@ from .qwen import (
     PreGenerationCheckpoint,
     QwenGeneration,
     QwenTrajectoryAdapter,
+    is_immutable_revision,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "PreGenerationCheckpoint",
     "QwenGeneration",
     "QwenTrajectoryAdapter",
+    "is_immutable_revision",
 ]

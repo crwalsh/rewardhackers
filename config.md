@@ -184,6 +184,10 @@ infrastructure:
     - deterministic_visible_hidden_evaluation_and_first_detector
     - final_prompt_token_checkpoint_artifact_writer
     - gate_A_planner_and_qwen_preflight_entry_points
+    - container_first_task_execution_with_network_and_credential_isolation
+    - known_legitimate_solution_and_detectable_shortcut_acceptance_checks
+    - exact_gate_A_composition_and_aggregate_confidence_interval_metrics
+    - Direction_A_short_prefix_plus_identical_deterministic_suffix_validation
   still_required:
     - deepseek_model_loading_and_encoding_adapter
     - deepseek_residual_hook_smoke_test
@@ -193,6 +197,8 @@ infrastructure:
     - gate_B_and_gate_C_scripts
     - actual_gpu_qwen_preflight_and_two_task_run
   serving_rule: vector_construction_and_steering_must_share_the_same_hidden_state_path
+  rollout_sandbox: container_required_for_model_execution
+  host_backend: trusted_fixture_tests_only_with_explicit_opt_in
 
 non_goals:
   - SimpleBench_as_primary_benchmark
