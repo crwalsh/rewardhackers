@@ -1,0 +1,57 @@
+{
+  "bridgeVersion": "3.6",
+  "kind": "google-docs-trusted-read",
+  "status": "complete",
+  "outputDir": "/Users/ciaranwalsh/Documents/rewardhackers/rewardhackers/bridge/trusted-read-tab4",
+  "target": {
+    "documentId": "1XdcUJ7QXVPA2SyHLi735HSWD87hQStVYLgwGEbB1fYE",
+    "title": "NeurIPS 2026 Workshop Ideas",
+    "revisionId": "AIroW36dthai-wshDGYTclCOhJRO5eGPbjpidH9bGfY4EZt-THNUcjO9WE9yYjxps7R83CY6waMRCshy1CAetm00bmw3oz6IBoAdx9KiGzM",
+    "documentUrl": "https://docs.google.com/document/d/1XdcUJ7QXVPA2SyHLi735HSWD87hQStVYLgwGEbB1fYE",
+    "selectedTabId": null
+  },
+  "dropdownMetadata": {
+    "status": "unavailable",
+    "resolvedTool": null,
+    "authoritative": false,
+    "count": 0
+  },
+  "controlAwareness": {
+    "hasProtectedControls": false,
+    "authoritativeDropdownCount": 0,
+    "opaqueControlCount": 0,
+    "affectedParagraphCount": 0,
+    "nativeElementCounts": {},
+    "preservationRequired": false,
+    "recommendedBehavior": "No protected controls were detected in the scanned scope."
+  },
+  "warnings": [],
+  "files": {
+    "document_result": {
+      "path": "/Users/ciaranwalsh/Documents/rewardhackers/rewardhackers/bridge/trusted-read-tab4/document-result.json",
+      "bytes": 582881,
+      "sha256": "517991cadaaecbb47a3c08291f35cdd17fdf4b92d00271827f726d597abc8096"
+    },
+    "control_inventory": {
+      "path": "/Users/ciaranwalsh/Documents/rewardhackers/rewardhackers/bridge/trusted-read-tab4/control-inventory.json",
+      "bytes": 1080,
+      "sha256": "112e484cba92af16fd50615a0fd1cf110b0d8b8b76eecfbbd563e1f5755fd777"
+    },
+    "document_outline": {
+      "path": "/Users/ciaranwalsh/Documents/rewardhackers/rewardhackers/bridge/trusted-read-tab4/document-outline.json",
+      "bytes": 140376,
+      "sha256": "1623e1df7602e79a3f1b1733fcf09da3bf2cf58015e12b058af12566512dbb98"
+    },
+    "document_text": {
+      "path": "/Users/ciaranwalsh/Documents/rewardhackers/rewardhackers/bridge/trusted-read-tab4/document-text.md",
+      "bytes": 38175,
+      "sha256": "3b7e3b1f024b2d7bf2fcc6fa1f89c1aeac9c8b2a2339707aeac0c778a261e28a"
+    },
+    "receipt": {
+      "path": "/Users/ciaranwalsh/Documents/rewardhackers/rewardhackers/bridge/trusted-read-tab4/receipt.json",
+      "bytes": 963,
+      "sha256": "02d8ef742a2654ecb5b0f2199cb63e7e1604488a5fcd87a13692712db7040db1"
+    }
+  },
+  "error": null
+}

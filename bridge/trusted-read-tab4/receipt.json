@@ -1,0 +1,29 @@
+{
+  "bridgeVersion": "3.6",
+  "kind": "google-docs-trusted-read-receipt",
+  "status": "complete",
+  "target": {
+    "documentId": "1XdcUJ7QXVPA2SyHLi735HSWD87hQStVYLgwGEbB1fYE",
+    "title": "NeurIPS 2026 Workshop Ideas",
+    "revisionId": "AIroW36dthai-wshDGYTclCOhJRO5eGPbjpidH9bGfY4EZt-THNUcjO9WE9yYjxps7R83CY6waMRCshy1CAetm00bmw3oz6IBoAdx9KiGzM",
+    "documentUrl": "https://docs.google.com/document/d/1XdcUJ7QXVPA2SyHLi735HSWD87hQStVYLgwGEbB1fYE",
+    "selectedTabId": null
+  },
+  "dropdownMetadata": {
+    "status": "unavailable",
+    "resolvedTool": null,
+    "authoritative": false,
+    "count": 0
+  },
+  "controlAwareness": {
+    "hasProtectedControls": false,
+    "authoritativeDropdownCount": 0,
+    "opaqueControlCount": 0,
+    "affectedParagraphCount": 0,
+    "nativeElementCounts": {},
+    "preservationRequired": false,
+    "recommendedBehavior": "No protected controls were detected in the scanned scope."
+  },
+  "warnings": [],
+  "error": null
+}
