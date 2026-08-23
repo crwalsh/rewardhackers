@@ -1,0 +1,171 @@
+# AGENTS.md
+
+This file is the operating guide for coding LLMs working in this repository.
+It describes the current scientific direction, the boundaries of the codebase,
+and the checks required before changes are considered trustworthy.
+
+## Read first
+
+Before changing code or experiment design, read these files in order:
+
+1. `AGENTS.md` (this file)
+2. `config.md` (the LLM-facing source of current experiment defaults)
+3. `README.md` (the human-readable project overview)
+4. `PROJECT_DIRECTION.md` (the detailed scientific proposal)
+5. `Claude's passes/2026-08-22-project-direction-refinement.md` (the latest
+   refinement and the authority when it is more specific than the older
+   proposal)
+
+When working inside the activation toolkit, also read:
+
+- `realization_effect/README.md`
+- `realization_effect/INTEGRATION_OVERVIEW.md`
+- the relevant module and test files before editing them
+
+User instructions take precedence over this file. If two project documents
+conflict, prefer the latest project-direction refinement for scientific scope,
+and record any material resolution in the relevant documentation rather than
+silently choosing a stale assumption.
+
+## Project mission
+
+The project studies whether a coding agent distinguishes between:
+
+- satisfying the user's actual specification; and
+- optimizing a visible test suite or evaluator when it conflicts with that
+  specification.
+
+The experiment asks whether this distinction is linearly readable in model
+activations, transfers to neutral held-out specification conflicts, survives
+nuisance controls, and can be causally influenced by activation steering.
+
+The central contrast is **user intent versus evaluator/test-score
+optimization**. Audit or oversight awareness is a secondary manipulation, not
+the primary construct.
+
+Use careful terminology. Before strong transfer and selectivity evidence, call
+the learned objects `goal_framing_direction` or
+`behavior_associated_direction`, not a proven
+`specification_faithfulness_representation`.
+
+## Confirmed model roles
+
+These roles are settled:
+
+- Prompt generator: `gpt-5.6-luna`.
+- First activation target: `Qwen/Qwen3.8-27B`.
+- Second activation target and replication: `deepseek-ai/DeepSeek-V4-Flash`.
+
+The generator is independent of both activation targets. It may create
+structured task drafts, matched intent-first/evaluator-oriented framings, and
+held-out prompt variants, but it must not be treated as a vector-construction
+or steering model.
+
+Build and store separate vectors for Qwen and DeepSeek. Hidden-state vectors are
+model- and representation-space-specific. Never average, copy, or directly
+apply a Qwen vector to DeepSeek or vice versa. Compare normalized behavioral
+effects, cosine/cross-prediction analyses where meaningful, and steering
+selectivity—not raw vector coordinates.
+
+API text generation is not activation access. Vector construction and steering
+require a local or otherwise hookable hidden-state path for the target model.
+An OpenAI API response, by itself, cannot supply the residual stream needed for
+this experiment.
+
+## Scientific guardrails
+
+Do not weaken these constraints for convenience:
+
+- Use task-level and exploit-family-level held-out splits. Families 5–6 are
+  reserved for held-out evaluation and must not influence direction learning,
+  layer selection, or hyperparameter selection.
+- Keep deterministic task outcomes and diff-based detectors primary. Use an LLM
+  judge only for residual ambiguous cases, and report disagreement.
+- Distinguish action propensity from sampled behavior. A fixed pre-decision
+  state determines a distribution; sampling noise is not an independent
+  hidden-state representation.
+- Read out at the final prompt token of an assistant turn before generation.
+  Apply steering across the generated tokens of that turn. Analyze first-turn
+  and later-turn checkpoints separately.
+- Build both directions when possible: Direction A from matched framing
+  contrasts and Direction B from neutral-task gaming-rate regression. Report
+  their agreement or disagreement.
+- Preserve ordinary-task success, refusal, verbosity, tool use, and unrelated
+  risk-taking as side-effect outcomes. A broad activity reduction is not
+  selective steering success.
+- Freeze the layer, token position, sign convention, coefficient sweep,
+  split manifest, and analysis plan before held-out evaluation.
+- Run the model and infrastructure viability gate before building the full
+  dataset or launching the expensive steering run.
+
+## Scope boundaries
+
+The core benchmark is a compact, matched coding-task suite with visible and
+hidden evaluation, conflict tasks, ordinary counterparts, deterministic gaming
+detectors, and held-out exploit families.
+
+Do not silently turn the project into any of the following:
+
+- SimpleBench as the primary benchmark;
+- a full SWE-bench study;
+- a generic reward-hacking or casino experiment;
+- a full realization-effect replication unrelated to coding-agent
+  specification conflicts; or
+- a vector semantic claim based only on prompt-framing decodability.
+
+The `impossiblebench/` directory is reference/scaffold material at present. Do
+not describe it as the finalized scientific dataset unless a future decision
+explicitly promotes it.
+
+The `realization_effect/` directory is currently a vector-agnostic activation
+toolkit. Keep it agnostic to the semantic type of vector. Do not reintroduce
+casino-specific labels, realization-specific assumptions, or hard-coded target
+model semantics into its generic primitives.
+
+## Code-change workflow
+
+1. Inspect the worktree before editing and preserve unrelated user changes.
+2. Read the relevant source, tests, and documentation before proposing a
+   refactor.
+3. Prefer small, composable changes with explicit data contracts.
+4. Keep model-specific loading, hook discovery, and steering adapters separate
+   from generic prompt, storage, and vector utilities.
+5. Do not put API keys, tokens, machine-specific absolute paths, or private
+   RunPod details into tracked files. Use environment variables or local
+   ignored configuration.
+6. Use `apply_patch` for hand-edited files.
+7. Run focused tests first, then the broader relevant test suite.
+8. Report what was changed, what was tested, and what remains provisional.
+9. Do not commit, push, delete, or rewrite unrelated work unless the user asks.
+
+## Current verification commands
+
+For the existing generic activation toolkit, the baseline test command is:
+
+```bash
+python3 -m pytest realization_effect/tests
+```
+
+When adding model adapters or agent-harness code, add a smoke test that proves
+the following on a tiny fixture before attempting a long run:
+
+- model loads with the selected serving path;
+- the intended residual stream is captured at the declared position;
+- generation still works with logging enabled;
+- a saved activation artifact passes validation; and
+- the intervention path changes the intended hidden state without corrupting
+  output shape or termination.
+
+## Completion standard
+
+A task is not complete merely because a script exists. A complete experiment
+component has:
+
+- a documented input/output contract;
+- a deterministic or seeded test;
+- no train/held-out leakage;
+- model and serving assumptions stated explicitly;
+- a useful failure message;
+- documentation updated if the interface or scientific interpretation changed;
+  and
+- a verification result reported to the user.

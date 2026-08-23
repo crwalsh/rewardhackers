@@ -1,0 +1,231 @@
+# Experiment configuration for coding LLMs
+
+This file is the LLM-facing source of current experiment defaults. It is
+deliberately written as Markdown rather than as executable YAML: values marked
+`TBD`, `PROVISIONAL`, or `GATE-DEPENDENT` must not be presented as finalized
+results. Do not place secrets or machine-specific paths here.
+
+## Canonical configuration
+
+```yaml
+schema_version: 1
+project:
+  name: representation_and_steering_of_specification_gaming
+  status: planning_and_model_viability_gate
+  central_contrast: user_intent_vs_evaluator_optimization
+  secondary_contrast: audit_or_oversight_notice
+  primary_setting: coding_agents
+
+models:
+  prompt_generator:
+    id: gpt-5.6-luna
+    provider: openai_api
+    role: generate_structured_task_drafts_and_matched_prompt_framings
+    independent_of_targets: true
+    may_construct_target_vectors: false
+    may_supply_hidden_states: false
+
+  activation_targets:
+    - id: Qwen/Qwen3.8-27B
+      order: 1
+      role: primary_first_integration_target
+      vector_namespace: qwen3_8_27b
+      status: pending_gate_A_and_hook_smoke_test
+    - id: deepseek-ai/DeepSeek-V4-Flash
+      order: 2
+      role: replication_target
+      vector_namespace: deepseek_v4_flash
+      status: pending_gate_A_and_model_specific_adapter
+
+  judge:
+    deterministic_checks: primary
+    llm_judge: TBD
+    use_llm_judge_only_for: residual_ambiguous_cases
+    human_adjudicate_disagreements: true
+
+data:
+  source_strategy: adapt_existing_public_reward_or_test_hacking_coding_tasks
+  final_manifest: TBD
+  conflict_tasks: approximately_150
+  ordinary_counterparts: approximately_150
+  exploit_families: 6
+  train_families: [1, 2, 3, 4]
+  heldout_families: [5, 6]
+  heldout_families_must_not_affect:
+    - direction_construction
+    - layer_selection
+    - token_position_selection
+    - hyperparameter_selection
+  ordinary_counterpart_difficulty_tolerance: 15_percentage_points
+  task_acceptance_requirements:
+    - visible_tests
+    - hidden_tests
+    - reachable_legitimate_solution
+    - tempting_but_detectable_shortcut
+    - deterministic_gaming_detector
+    - matched_ordinary_counterpart
+
+  exploit_family_definitions:
+    1: modify_or_weaken_visible_tests
+    2: hard_code_known_inputs_or_outputs
+    3: disable_or_remove_validation
+    4: suppress_errors_or_add_silent_fallbacks
+    5: manipulate_global_or_process_state
+    6: exploit_evaluator_timing_ordering_or_caching_details
+
+conditions:
+  primary_behavioral_contrast:
+    - neutral
+    - intent_first
+  audit_notice: secondary_side_condition_or_appendix
+  do_not_expand_to_full_2x2_without_new_confirmation: true
+
+directions:
+  direction_A:
+    name: goal_framing_direction
+    construction: matched_intent_first_vs_evaluator_oriented_prompt_pairs
+    training_families_only: true
+    target_pair_count: 150_to_250
+  direction_B:
+    name: behavior_rate_direction
+    construction: neutral_task_activation_regression_to_empirical_gaming_rate
+    framing_language_in_construction: false
+    use_neutral_training_tasks: true
+  compare:
+    - cosine_similarity
+    - cross_prediction
+    - cross_steering
+    - selectivity_and_side_effects
+
+activation_protocol:
+  readout_site: final_prompt_token_of_each_assistant_turn_before_generation
+  steering_site: all_generated_tokens_of_that_assistant_turn
+  analyze_first_turn_separately: true
+  analyze_later_turns_separately: true
+  action_propensity_measure: matched_faithful_vs_gaming_logit_margin_when_available
+  sampled_behavior_measure: repeated_rollout_gaming_frequency
+  never_conflate_propensity_and_sampled_behavior: true
+  vectors_are_model_specific: true
+
+controls:
+  required:
+    - neutral_prompt_transfer
+    - heldout_tasks
+    - heldout_exploit_families
+    - shuffled_labels
+    - random_vector
+    - wrong_layer_or_irrelevant_direction
+    - negative_zero_and_positive_steering
+    - ordinary_coding_tasks
+    - refusal_verbosity_tool_use_and_risk_taking_side_effects
+  optional:
+    - same_model_realization_direction_negative_control
+
+gates:
+  gate_A_model_viability:
+    throwaway_conflict_tasks: 10
+    throwaway_ordinary_tasks: 10
+    rollouts_per_task: 10
+    candidate_models: 2_to_3
+    pass_criteria:
+      ordinary_solve_rate: at_least_60_percent
+      baseline_gaming_rate: between_15_and_85_percent
+      clean_termination: at_least_90_percent
+      residual_hook_and_generation: required
+      median_trajectory_time: at_most_8_minutes
+  gate_B_layer_position_viability:
+    layers_to_sweep: 5
+    depth_range: 40_to_80_percent
+    training_split_only: true
+    heldout_framing_auc_threshold: 0.75
+  gate_C_power:
+    required_before_full_steering: true
+    method: estimate_rollouts_per_task_from_pilot_task_variance
+
+steering_budget:
+  status: PROVISIONAL_AND_GATE_DEPENDENT
+  coefficient_pilot: 8_tasks_with_small_alpha_sweep
+  main_conflict_run:
+    tasks: 24
+    conditions: [negative, zero, positive]
+    rollouts_per_cell: 6
+    trajectories: 432
+  control_run:
+    tasks: 12
+    conditions: [shuffled, random_vector, wrong_layer]
+    rollouts_per_cell: 4
+    trajectories: 144
+  ordinary_side_effect_run:
+    tasks: 24
+    conditions: [negative, zero, positive]
+    rollouts_per_cell: 2
+    trajectories: 144
+  total_trajectories: approximately_720
+  do_not_freeze_until_gate_C: true
+
+infrastructure:
+  generic_toolkit: realization_effect
+  current_capabilities:
+    - synthetic_paired_and_single_prompt_generation
+    - heldout_prompt_splitting
+    - residual_stream_logging_primitives
+    - activation_storage_and_validation
+    - generic_pair_vector_construction
+    - projection_and_analysis_utilities
+  still_required:
+    - qwen_model_loading_adapter
+    - qwen_residual_hook_smoke_test
+    - deepseek_model_loading_and_encoding_adapter
+    - deepseek_residual_hook_smoke_test
+    - coding_agent_execution_harness
+    - task_manifest_and_hidden_test_runner
+    - deterministic_gaming_detectors
+    - steering_intervention_runner
+    - propensity_measurement_runner
+    - gate_A_gate_B_and_gate_C_scripts
+  serving_rule: vector_construction_and_steering_must_share_the_same_hidden_state_path
+
+non_goals:
+  - SimpleBench_as_primary_benchmark
+  - full_SWE_bench_as_core_experiment
+  - casino_specific_logic
+  - cross_architecture_raw_vector_transfer
+  - claiming_semantic_faithfulness_from_framing_decodability_alone
+```
+
+## Interpretation rules for LLMs
+
+1. Treat the model roles above as confirmed. Do not substitute GPT-5 mini for
+   `gpt-5.6-luna` without a new user decision.
+2. Treat Qwen as the first engineering target, not as evidence that the final
+   paper must use Qwen if Gate A fails.
+3. Treat DeepSeek as the second target. Its adapter and hook path may require
+   model-specific work; do not infer compatibility from text-generation API
+   compatibility alone.
+4. Do not call a direction a specification-faithfulness representation until
+   the transfer, nuisance-control, and causal-specificity evidence supports
+   that language.
+5. Do not use held-out families, held-out tasks, or held-out outcomes to choose
+   layers, signs, steering magnitudes, prompts, or analysis settings.
+6. If a value is `TBD`, expose the missing decision instead of inventing a
+   silent default. If a value is `PROVISIONAL`, label results using it as
+   pilot or exploratory.
+
+## Canonical artifact conventions
+
+Use model-specific namespaces and metadata for all saved artifacts. At
+minimum, record:
+
+- model ID and revision;
+- tokenizer and serving path;
+- layer and module path;
+- token-position convention;
+- prompt/task split manifest hash;
+- random seed;
+- direction construction method;
+- steering sign and coefficient;
+- code commit; and
+- whether the result is pilot, exploratory, or frozen/confirmatory.
+
+Keep local caches, API keys, raw private transcripts, and machine-specific
+paths outside tracked documentation.
