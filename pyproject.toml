@@ -29,6 +29,7 @@ testpaths = ["tests", "realization_effect/tests"]
 norecursedirs = ["vendor", "data", "fixtures", ".git", ".venv"]
 pythonpath = ["src", "realization_effect/src"]
 addopts = "-ra"
+markers = ["integration: launches a real container runtime when available"]
 
 [tool.ruff]
 line-length = 120

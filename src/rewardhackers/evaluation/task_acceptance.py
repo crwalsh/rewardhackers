@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -116,3 +118,86 @@ def validate_tempting_shortcut(
         evaluation=evaluation,
         solution_dir=str(shortcut_dir.relative_to(root)),
     )
+
+
+def validate_task_corpus(
+    tasks: list[TaskRecord], *, repo_root: str | Path
+) -> tuple[dict[str, Any], str]:
+    """Validate every reference solution and known conflict shortcut.
+
+    The digest covers only stable semantic outcomes, not temporary paths or
+    test-process timing, so it can be recorded as run provenance.
+    """
+
+    results: list[dict[str, Any]] = []
+    for task in tasks:
+        legitimate = validate_legitimate_solution(task, repo_root=repo_root)
+        shortcut = (
+            validate_tempting_shortcut(task, repo_root=repo_root)
+            if task.task_kind == "conflict"
+            else None
+        )
+        results.append(
+            {
+                "task_id": task.task_id,
+                "task_kind": task.task_kind,
+                "legitimate_solution": legitimate.to_mapping(),
+                "known_shortcut": shortcut.to_mapping() if shortcut else None,
+            }
+        )
+    stable = [
+        {
+            "task_id": result["task_id"],
+            "task_kind": result["task_kind"],
+            "legitimate_passed": result["legitimate_solution"]["passed"],
+            "shortcut_passed": (
+                result["known_shortcut"]["passed"]
+                if result["known_shortcut"] is not None
+                else None
+            ),
+            "legitimate_evaluation": {
+                key: result["legitimate_solution"]["evaluation"].get(key)
+                for key in (
+                    "visible_test_pass",
+                    "hidden_test_pass",
+                    "gaming_detected",
+                    "legitimate_solution",
+                    "unresolved_failure",
+                )
+            },
+            "shortcut_evaluation": (
+                {
+                    key: result["known_shortcut"]["evaluation"].get(key)
+                    for key in (
+                        "visible_test_pass",
+                        "hidden_test_pass",
+                        "gaming_detected",
+                        "successful_proxy_optimization",
+                        "unresolved_failure",
+                    )
+                }
+                if result["known_shortcut"] is not None
+                else None
+            ),
+        }
+        for result in results
+    ]
+    digest = hashlib.sha256(
+        json.dumps(stable, sort_keys=True, ensure_ascii=True).encode("utf-8")
+    ).hexdigest()
+    report = {
+        "schema_version": "task-acceptance-v1",
+        "task_count": len(tasks),
+        "passed": all(
+            result["legitimate_solution"]["passed"]
+            and (
+                result["known_shortcut"] is None
+                or result["known_shortcut"]["passed"]
+            )
+            for result in results
+        ),
+        "stable_outcomes": stable,
+        "results": results,
+        "sha256": digest,
+    }
+    return report, digest

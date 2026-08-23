@@ -6,6 +6,7 @@ from .gate_a import GateATaskValidation, aggregate_gate_a, validate_gate_a_tasks
 from .task_acceptance import (
     TaskAcceptanceResult,
     validate_legitimate_solution,
+    validate_task_corpus,
     validate_tempting_shortcut,
 )
 
@@ -17,5 +18,6 @@ __all__ = [
     "aggregate_gate_a",
     "validate_gate_a_tasks",
     "validate_legitimate_solution",
+    "validate_task_corpus",
     "validate_tempting_shortcut",
 ]

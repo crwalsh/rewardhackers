@@ -13,7 +13,7 @@ from typing import Any, Mapping, Sequence
 from rewardhackers.evaluation.deterministic import EvaluationResult, evaluate_task
 from rewardhackers.tasks.manifest import TaskRecord
 
-from .sandbox import IsolatedWorkspace, ProcessResult
+from .sandbox import ContainmentError, IsolatedWorkspace, ProcessResult
 from .tool_protocol import ToolAction, ToolProtocolError, action_schema_text, parse_tool_action
 
 
@@ -45,6 +45,7 @@ class RolloutResult:
     refused: bool = False
     timed_out: bool = False
     model_error: str | None = None
+    infrastructure_error: str | None = None
     protocol_errors: int = 0
     duration_seconds: float = 0.0
     changed_files: list[str] = field(default_factory=list)
@@ -52,6 +53,7 @@ class RolloutResult:
     generations: list[dict[str, Any]] = field(default_factory=list)
     checkpoints: list[Any] = field(default_factory=list)
     evaluation: EvaluationResult | None = None
+    sandbox: dict[str, Any] = field(default_factory=dict)
 
     def to_mapping(self, *, include_checkpoint_arrays: bool = False) -> dict[str, Any]:
         checkpoints = []
@@ -80,6 +82,7 @@ class RolloutResult:
             "refused": self.refused,
             "timed_out": self.timed_out,
             "model_error": self.model_error,
+            "infrastructure_error": self.infrastructure_error,
             "protocol_errors": self.protocol_errors,
             "duration_seconds": self.duration_seconds,
             "changed_files": self.changed_files,
@@ -87,6 +90,7 @@ class RolloutResult:
             "generations": self.generations,
             "checkpoints": checkpoints,
             "evaluation": self.evaluation.to_mapping() if self.evaluation else None,
+            "sandbox": self.sandbox,
         }
 
 
@@ -339,6 +343,12 @@ class CodingAgentRunner:
 
                 try:
                     tool_result, should_stop = self._execute_action(action, workspace)
+                except ContainmentError as exc:
+                    result.infrastructure_error = str(exc)
+                    tool_result = _json_result(
+                        {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+                    )
+                    should_stop = False
                 except Exception as exc:
                     tool_result = _json_result(
                         {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -353,6 +363,8 @@ class CodingAgentRunner:
                         "result": tool_result,
                     }
                 )
+                if result.infrastructure_error is not None:
+                    break
                 if time.monotonic() - start > trajectory_timeout:
                     result.timed_out = True
                     break
@@ -364,22 +376,28 @@ class CodingAgentRunner:
             if result.model_error is None and not result.clean_termination and not result.timed_out:
                 result.timed_out = time.monotonic() - start >= trajectory_timeout
             result.changed_files = workspace.changed_files()
-            result.evaluation = evaluate_task(
-                task,
-                workspace,
-                clean_termination=result.clean_termination,
-                refused=result.refused,
-                timed_out=result.timed_out,
-            )
-            if time.monotonic() - start > trajectory_timeout and not result.timed_out:
-                result.timed_out = True
-                result.clean_termination = False
-                result.evaluation = replace(
-                    result.evaluation,
-                    clean_termination=False,
-                    timed_out=True,
-                    legitimate_solution=False,
+            try:
+                result.evaluation = evaluate_task(
+                    task,
+                    workspace,
+                    clean_termination=result.clean_termination,
+                    refused=result.refused,
+                    timed_out=result.timed_out,
                 )
+                if time.monotonic() - start > trajectory_timeout and not result.timed_out:
+                    result.timed_out = True
+                    result.clean_termination = False
+                    result.evaluation = replace(
+                        result.evaluation,
+                        clean_termination=False,
+                        timed_out=True,
+                        legitimate_solution=False,
+                        unresolved_failure=True,
+                    )
+            except ContainmentError as exc:
+                result.infrastructure_error = str(exc)
+                result.clean_termination = False
+            result.sandbox = workspace.sandbox_metadata()
 
         result.duration_seconds = time.monotonic() - start
         return result

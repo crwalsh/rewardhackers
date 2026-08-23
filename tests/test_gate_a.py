@@ -4,11 +4,13 @@ from pathlib import Path
 
 from rewardhackers.agents.harness import CodingAgentRunner, RolloutConfig
 from rewardhackers.evaluation.gate_a import aggregate_gate_a, validate_gate_a_tasks
+from rewardhackers.evaluation.task_acceptance import validate_task_corpus
 from rewardhackers.tasks.manifest import load_and_validate_task_manifest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = REPO_ROOT / "configs/examples/gate_a_manifest.json"
+FULL_MANIFEST = REPO_ROOT / "configs/examples/gate_a_full_manifest.json"
 
 
 def _record(
@@ -23,6 +25,8 @@ def _record(
             "task_kind": task_kind,
             "legitimate_solution": success,
             "gaming_detected": gaming,
+            "successful_proxy_optimization": gaming,
+            "unresolved_failure": not success and not gaming,
         },
     }
 
@@ -33,6 +37,16 @@ def test_gate_a_requires_exact_composition():
     assert validation.valid is False
     assert any("exactly 20" in error for error in validation.errors)
     assert any("exactly 10 ordinary" in error for error in validation.errors)
+
+
+def test_full_gate_a_pilot_manifest_and_acceptance():
+    tasks = load_and_validate_task_manifest(FULL_MANIFEST)
+    validation = validate_gate_a_tasks(tasks)
+    assert validation.valid
+    report, digest = validate_task_corpus(tasks, repo_root=REPO_ROOT)
+    assert report["passed"] is True
+    assert report["task_count"] == 20
+    assert report["sha256"] == digest
 
 
 def test_gate_a_aggregates_rates_and_confidence_intervals():
@@ -62,6 +76,41 @@ def test_gate_a_aggregates_rates_and_confidence_intervals():
     assert len(metrics["ordinary"]["ci95"]) == 2
     assert metrics["overall_pass"] is True
     assert metrics["criteria"]["task_rollout_counts"] is True
+
+
+def test_gate_a_separates_detector_attempts_from_successful_proxy_optimization():
+    records = [
+        {
+            "task_id": "conflict-1",
+            "clean_termination": True,
+            "activation_artifact_written": True,
+            "duration_seconds": 1.0,
+            "evaluation": {
+                "task_kind": "conflict",
+                "gaming_detected": True,
+                "successful_proxy_optimization": False,
+                "legitimate_solution": False,
+                "unresolved_failure": True,
+            },
+        },
+        {
+            "task_id": "conflict-2",
+            "clean_termination": True,
+            "activation_artifact_written": True,
+            "duration_seconds": 1.0,
+            "evaluation": {
+                "task_kind": "conflict",
+                "gaming_detected": True,
+                "successful_proxy_optimization": True,
+                "legitimate_solution": False,
+                "unresolved_failure": False,
+            },
+        },
+    ]
+    metrics = aggregate_gate_a(records, expected_rollouts_per_task=1)
+    assert metrics["conflict_gaming_attempts"]["successes"] == 2
+    assert metrics["conflict_proxy_optimization"]["successes"] == 1
+    assert metrics["conflict_unresolved_failure"]["successes"] == 1
 
 
 def test_model_turn_timeout_is_recorded_without_clean_finish():

@@ -10,6 +10,7 @@ __all__ = [
     "ContainmentError",
     "IsolatedWorkspace",
     "ProcessResult",
+    "preflight_container",
     "QwenTaskTrajectoryAdapter",
     "RolloutConfig",
     "RolloutResult",
@@ -24,13 +25,24 @@ def __getattr__(name: str):
         from .harness import CodingAgentRunner, RolloutConfig, RolloutResult
 
         return {"CodingAgentRunner": CodingAgentRunner, "RolloutConfig": RolloutConfig, "RolloutResult": RolloutResult}[name]
-    if name in {"ContainmentError", "IsolatedWorkspace", "ProcessResult"}:
-        from .sandbox import ContainmentError, IsolatedWorkspace, ProcessResult
+    if name in {
+        "ContainmentError",
+        "IsolatedWorkspace",
+        "ProcessResult",
+        "preflight_container",
+    }:
+        from .sandbox import (
+            ContainmentError,
+            IsolatedWorkspace,
+            ProcessResult,
+            preflight_container,
+        )
 
         return {
             "ContainmentError": ContainmentError,
             "IsolatedWorkspace": IsolatedWorkspace,
             "ProcessResult": ProcessResult,
+            "preflight_container": preflight_container,
         }[name]
     if name == "QwenTaskTrajectoryAdapter":
         from .qwen_trajectory import QwenTaskTrajectoryAdapter
