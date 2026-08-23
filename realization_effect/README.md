@@ -13,9 +13,21 @@ preserved without assuming what the contrast means.
 
 The behavioral experiment, domain-specific prompts, old condition schemas,
 steering runners, reports, and result-management code were removed. The
-existing [ImpossibleBench](../impossiblebench/README.md) subtree remains the
-separate source of coding tasks, agent scaffolds, sandbox execution, and task
-scoring.
+final coding-agent task corpus is not stored in this package. A future
+project-specific adapter will convert the canonical task manifest and agent
+trajectories into this toolkit's generic prompt and activation contracts.
+The existing [ImpossibleBench](../vendor/impossiblebench/README.md) subtree is
+only reference/scaffold code unless it is explicitly selected as an adapter
+source;
+it is not the declared final dataset.
+
+The planned final dataset contains approximately 150 conflict tasks and 150
+difficulty-matched ordinary counterparts across six exploit families. Families
+1–4 are used for direction construction and families 5–6 are held out. Each
+task must provide visible and hidden evaluation, a legitimate solution, a
+tempting shortcut, and a deterministic gaming detector. See
+[`../PROJECT_DIRECTION.md`](../PROJECT_DIRECTION.md) and
+[`INTEGRATION_OVERVIEW.md`](INTEGRATION_OVERVIEW.md) for the full contract.
 
 ## Quick start
 

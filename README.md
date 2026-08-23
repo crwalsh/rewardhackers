@@ -35,18 +35,19 @@ are not copied between Qwen and DeepSeek.
 
 ## Experimental plan in plain language
 
-1. Assemble compact coding tasks where a visible evaluator conflicts with the
-   user's actual requirement, plus difficulty-matched ordinary tasks.
-2. Use six exploit families. Families 1–4 are used to construct directions;
-   families 5–6 are held out for evaluation.
-3. Generate matched intent-first and evaluator-oriented framings, but test
+1. Pass a small model-and-harness viability gate.
+2. Assemble approximately 150 conflict coding tasks and 150
+   difficulty-matched ordinary counterparts.
+3. Organize conflicts into six exploit families. Families 1–4 construct the
+   directions; families 5–6 are fully held out.
+4. Generate matched intent-first and evaluator-oriented framings, then test
    transfer after removing those framings.
-4. Run neutral agent trajectories and measure both action propensity and the
-   frequency of sampled gaming behavior.
-5. Construct Direction A from framing contrasts and Direction B from neutral
+5. Run neutral agent trajectories and measure both action propensity and sampled
+   gaming frequency.
+6. Construct Direction A from framing contrasts and Direction B from neutral
    task-level gaming-rate regression.
-6. Compare their transfer, nuisance-controlled prediction, and steering effects.
-7. Report ordinary coding ability and generic side effects alongside gaming.
+7. Test neutral transfer, nuisance-controlled prediction, and selective
+   steering while reporting ordinary coding and generic side effects.
 
 Audit or oversight awareness is a secondary manipulation. It is not the main
 contrast and should not expand the project into an unnecessarily large full
@@ -73,9 +74,13 @@ The following pieces are still required before the actual experiment can run:
 - action-propensity measurement; and
 - the Gate A, Gate B, and Gate C scripts.
 
-There is not yet a finalized committed scientific dataset. The `impossiblebench/`
-directory is scaffold/reference material, not the declared core benchmark. The
-core study is not SimpleBench and is not a full SWE-bench experiment.
+The planned final dataset is a matched coding-task suite, not just synthetic
+prompt text: approximately 150 conflict tasks, 150 ordinary counterparts, six
+exploit families, visible and hidden tests, deterministic gaming detectors,
+and trajectory-level activation metadata. The exact public source and manifest
+are still to be assembled. The `vendor/impossiblebench/` directory is
+reference/scaffold material, not the declared core benchmark. The core study is
+not SimpleBench and is not a full SWE-bench experiment.
 
 ## Where to read next
 
@@ -84,8 +89,23 @@ core study is not SimpleBench and is not a full SWE-bench experiment.
   provisional values.
 - [`PROJECT_DIRECTION.md`](PROJECT_DIRECTION.md): detailed proposal and
   definitions.
-- [`Claude's passes/2026-08-22-project-direction-refinement.md`](Claude%27s%20passes/2026-08-22-project-direction-refinement.md): latest scope and
-  decision-gate refinement.
+- [`docs/decisions/2026-08-22-project-direction-refinement.md`](docs/decisions/2026-08-22-project-direction-refinement.md):
+  historical decision record behind the current architecture.
+- [`docs/archive/`](docs/archive/): superseded proposals and planning
+  documents retained for history.
+- [`vendor/impossiblebench/`](vendor/impossiblebench/): vendored reference
+  scaffold, isolated from the project-specific implementation.
+
+## Repository layout
+
+- `realization_effect/`: generic activation-analysis primitives;
+- `src/rewardhackers/`: project-specific models, agents, tasks, evaluation,
+  and interventions;
+- `experiments/`: future runnable pipelines;
+- `configs/`: future frozen executable configurations;
+- `data/`: local, ignored manifests and run outputs;
+- `tests/`: cross-project tests; and
+- `vendor/`: external or legacy reference code.
 - [`realization_effect/INTEGRATION_OVERVIEW.md`](realization_effect/INTEGRATION_OVERVIEW.md):
   activation-toolkit contracts and integration boundaries.
 

@@ -195,8 +195,8 @@ non_goals:
 
 ## Interpretation rules for LLMs
 
-1. Treat the model roles above as confirmed. Do not substitute GPT-5 mini for
-   `gpt-5.6-luna` without a new user decision.
+1. Treat the model roles above as confirmed. Do not substitute another
+   generator model for `gpt-5.6-luna` without a new user decision.
 2. Treat Qwen as the first engineering target, not as evidence that the final
    paper must use Qwen if Gate A fails.
 3. Treat DeepSeek as the second target. Its adapter and hook path may require

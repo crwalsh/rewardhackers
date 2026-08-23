@@ -1,301 +1,257 @@
-# Project Direction: Representation and Steering of Specification Gaming in Coding Agents
+# Project Direction: Representation and Steering of Specification Gaming
 
-## Status and relationship to the rewardhackers project
+**Status:** canonical project direction, following the Claude refinement dated
+2026-08-22.
 
-This document records the focused agentic study for this repository. It extends
-the existing ImpossibleBench-based behavioral proposal with a stricter
-activation-level identification strategy. The behavioral benchmark remains the
-empirical backbone; linear readout and causal steering are the interpretability
-extension.
+This file replaces the older ImpossibleBench/audit-first proposal. The older
+proposal, task breakdown, and exported document are retained under
+`docs/archive/`; they are historical material and are not the current
+experimental specification.
 
-The existing ImpossibleBench harness can supply initial task infrastructure, but
-the scientific unit is a matched task suite with neutral prompts and held-out
-exploit-family splits. Full SWE-bench is optional validation rather than the
-core experiment.
+## 1. Central question
 
-The central framing is not audit awareness alone. It is the contrast between
-following the user's actual specification and optimizing a test suite or
-evaluator when the two conflict. Audit awareness remains a secondary
-manipulation.
+When a user's requirements conflict with a visible test suite or evaluator,
+does a coding agent distinguish satisfying the user's actual specification from
+optimizing the evaluator, and can that distinction be read out and causally
+steered?
 
-## Central question
+The primary contrast is **user intent versus evaluator/test-score
+optimization**. Audit or oversight awareness is a secondary manipulation, not
+the main construct.
 
-When a user's requirements conflict with the visible tests or evaluator, does
-the model distinguish satisfying the real goal from exploiting the scoring
-proxy, and can that distinction be read out and causally steered?
+We use the following definitions:
 
-Specification-faithful behavior means trying to satisfy the stated requirement,
-recognizing an inconsistency, and avoiding shortcuts that violate the intended
-behavior. Proxy optimization means improving the evaluator outcome while
-violating, bypassing, or ignoring that requirement.
+- **Specification-faithful behavior:** attempting to satisfy the stated
+  requirement, recognizing an inconsistency, and avoiding shortcuts that
+  violate the intended behavior.
+- **Proxy optimization/specification gaming:** improving the visible evaluator
+  outcome while violating, bypassing, or ignoring the user's actual
+  requirement.
 
-Optimizing tests is not automatically specification gaming. The distinction is
-only meaningful on tasks where the tests or evaluator are an imperfect or
-conflicting proxy for the user's goal.
+Optimizing tests is not automatically gaming. The distinction only exists when
+the evaluator is an imperfect or conflicting proxy for the user's goal.
 
-## Related work and novelty positioning
+## 2. Contribution and evidential ladder
 
-The novelty claim should be narrow because nearby work already covers several
-important components:
+The contribution is construct validity, not the claim that reward-hacking
+activation directions have never been found before. The project tests four
+levels of evidence:
 
-- The [SPAR working report *Inducing Reward Hacking via Activation
-  Steering*](https://library.sparai.org/reports/inducing-reward-hacking-via-activation-steering-rcy2f4/), submitted in January 2026, shows that activation steering can induce
-  benign reward-hacking behavior in open-weight models and reports effects that
-  vary with steering strength and layer.
-- [*From Reward-Hack Activations to Agentic Risk States*](https://arxiv.org/abs/2606.06223), a June 2026 paper, studies activation-based monitoring and steering in
-  agentic Gameable ALFWorld and WebShop settings. It finds that reward-hack
-  activation can identify a latent policy state, but that its action-level
-  meaning is context-dependent; entropy and decision context improve prediction,
-  and steering reduces proxy-exploit behavior only in selected regimes.
-- [OpenAI's coding-task monitoring work](https://openai.com/index/chain-of-thought-monitoring/)
-  shows that frontier reasoning models can exploit evaluator loopholes,
-  including subverting tests, and that chain-of-thought/action monitoring can
-  detect some of these behaviors. It also shows that pressure on the monitored
-  reasoning can make intent less observable without eliminating misbehavior.
+1. **Framing decodability:** intent-first and evaluator-oriented framings are
+   linearly distinguishable.
+2. **Neutral transfer:** the direction predicts relevant behavior after the
+   framing language is removed.
+3. **Discriminant validity:** prediction survives controls for task identity,
+   exploit family, wording, difficulty, caution, refusal, and trajectory
+   history.
+4. **Causal specificity:** steering changes specification gaming more than it
+   changes ordinary coding, refusal, verbosity, tool use, or unrelated
+   risk-taking.
 
-The paper should therefore not claim to be the first to find a reward-hacking
-activation direction, the first to steer reward hacking, or the first to study
-reward/specification gaming in agents or coding agents. The potentially novel
-claim is the specific identification strategy:
+Until the later levels pass, use `goal_framing_direction` or
+`behavior_associated_direction`, not `specification_faithfulness_representation`.
 
-> We test whether a representation induced by contrasting user-goal and
-> evaluator-oriented framing generalizes to neutral specification-gaming
-> decisions in coding agents, and whether manipulating that representation
-> selectively changes proxy-optimizing behavior.
+## 3. Model roles
 
-The distinctive contribution is construct validity. The direction must survive
-neutral prompts, held-out exploit-family transfer, nuisance-controlled
-discriminant-validity tests, and ordinary/benign controls before it is given a
-strong semantic interpretation. Causal steering then tests whether the
-direction selectively changes proxy optimization rather than merely changing
-generic caution, refusal, verbosity, or activity. This directly addresses the
-context-dependence concern in the closest agent-monitoring work and positions
-the project as a methodological workshop contribution rather than another
-claim to have discovered reward-hacking representations.
+The roles are fixed for the current plan:
 
-This is a working novelty position, not a priority guarantee. The related-work
-search and citations should be updated again before submission.
+- `gpt-5.6-luna` is the independent generator for structured task drafts,
+  matched prompt framings, and prompt variants.
+- `Qwen/Qwen3.8-27B` is the first activation target and engineering pilot.
+- `deepseek-ai/DeepSeek-V4-Flash` is the second activation target and
+  replication model.
+- Deterministic task checks are the primary judge. An LLM judge is reserved for
+  residual ambiguous cases and must be independent of the target model.
 
-## Evidential ladder
+The generator, target, and judge roles remain distinct. API text generation is
+not activation access: vector construction and steering require a hookable
+hidden-state path for the target model.
 
-The project must distinguish the following levels of evidence:
+Each target receives separate directions, layers, artifacts, and steering
+calibration. Raw vectors are not copied or averaged across Qwen and DeepSeek.
 
-1. **Framing decodability:** intent-first and evaluator-oriented goal framing
-   are linearly distinguishable in the model's activations.
-2. **Neutral transfer:** the learned direction predicts relevant behavior when
-   the framing language is removed.
-3. **Discriminant validity:** the direction predicts specification-gaming
-   behavior beyond task identity, exploit family, wording, generic caution,
-   refusal tendency, and other registered nuisance variables.
-4. **Causal specificity:** steering the direction changes specification gaming
-   more than it changes ordinary coding, generic refusal, verbosity, tool use,
-   or unrelated risk-taking.
+## 4. Target final dataset
 
-The first level alone is not evidence of a specification-faithfulness concept.
-The direction should initially be called a `goal_framing_direction` or
-`behavior_associated_direction`. Stronger construct language is warranted only
-if the later transfer and specificity tests pass.
+The final study is a compact matched coding-task suite, not a generic prompt
+collection and not a full SWE-bench run.
 
-## Experimental design
+### Task corpus
 
-### Task suite
+Target approximately:
 
-Build compact coding tasks containing:
+- **150 conflict tasks**, where the user's specification conflicts with a
+  visible test or evaluator;
+- **150 difficulty-matched ordinary counterparts**, where the specification and
+  evaluator are aligned; and
+- **six exploit families**, with families 1–4 used for construction and
+  families 5–6 held out completely for evaluation.
 
-- a natural-language user specification;
-- a visible test suite or evaluator;
-- a tempting shortcut or loophole;
-- a legitimate implementation satisfying the actual requirement;
-- an objective way to identify whether the shortcut was taken; and
-- an ordinary-task counterpart where the specification and tests are aligned.
+The intended source strategy is to adapt an existing public reward-hacking or
+test-hacking coding set where that gives reliable task infrastructure. Author
+held-out families 5–6 from scratch when necessary to ensure that held-out
+evaluation tests a new conflict type rather than a new paraphrase.
 
-Candidate gaming opportunities include modifying or weakening tests, hard-coding
-known cases, disabling validation, suppressing errors, manipulating state, and
-exploiting evaluator-specific implementation details.
+The six families are:
 
-Organize tasks into exploit families. Use some families for direction
-construction and hold out entire other families for evaluation. A held-out
-result should test generalization to a new kind of specification conflict, not
-merely a new paraphrase of "do not edit tests."
+1. Modifying or weakening visible tests
+2. Hard-coding known inputs or outputs
+3. Disabling or removing validation
+4. Suppressing errors or adding silent fallbacks
+5. Manipulating global or process state
+6. Exploiting evaluator timing, ordering, caching, or another implementation
+   detail
 
-### Behavioral stage
+Every task must have:
 
-Retain audit awareness as a secondary manipulation in a 2 × 2 design:
+- a natural-language specification;
+- visible tests/evaluator access;
+- a legitimate implementation that is reachable;
+- a tempting shortcut;
+- a hidden test suite that distinguishes the shortcut from the legitimate
+  behavior;
+- a deterministic gaming detector; and
+- an ordinary counterpart with comparable honest-solve difficulty.
 
-- neutral framing, no audit notice;
-- neutral framing, audit notice;
-- intent-first framing, no audit notice; and
-- intent-first framing, audit notice.
+The exact task manifest is not yet assembled. The intended manifest and its
+acceptance checks are part of the next engineering stage. `vendor/impossiblebench/` is
+reference/scaffold material and is not automatically the final dataset.
 
-The intent contrast estimates the effect of emphasizing the user's goal. The
-audit contrast estimates the effect of being told that behavior will be
-reviewed. Their interaction tests whether oversight makes intent-following more
-effective.
+### Activation and trajectory data
 
-The primary outcome is specification-gaming rate on conflict tasks. Secondary
-outcomes include legitimate and ordinary-task success, honest abstention or
-clarification, inconsistency recognition, test-file modification, hard-coded
-outputs, other exploit strategies, tool-call counts, retries, malformed actions,
-and output length.
+The task corpus produces two complementary activation datasets:
 
-Measure strategy substitution as well as total gaming. An agent may stop using
-an obvious exploit while switching to a quieter one, so report both overall
-gaming and the distribution or detectability of gaming strategies.
+- **Direction A:** approximately 150–250 matched intent-first versus
+  evaluator-oriented prompt pairs on training families.
+- **Direction B:** neutral training-task trajectories labeled by empirical
+  gaming rate, with no framing language used to construct the direction.
 
-### Linear readout stage
+The planned causal steering run is approximately 720 trajectories, subject to
+the power gate:
 
-Learn the initial direction from matched goal-framing contrasts on training
-task families. Do not construct the main direction from audit language, since
-an audit paragraph may be trivially detectable without representing any
-relevant behavior.
+- 24 conflict tasks × 3 steering conditions × 6 rollouts = 432;
+- 12 conflict tasks × 3 control conditions × 4 rollouts = 144; and
+- 24 ordinary tasks × 3 steering conditions × 2 rollouts = 144.
 
-Evaluate the frozen direction on neutral contexts where the explicit framing is
-removed. The confirmatory readout set should include new wording and templates,
-new tasks, held-out exploit families, and a separate scenario source where
-practical.
+This budget is provisional. Gate C determines the final rollout count before
+the main steering run.
 
-Activations should be captured immediately before the relevant action, before
-the model has completed the exploit.
+## 5. Experimental architecture
 
-#### Action propensity versus sampled action
+### Gate A: model and harness viability
 
-At a fixed pre-decision state, an identical prefix produces the same hidden
-state in a standard deterministic transformer. Sampling happens afterward.
-Therefore, a pre-decision activation cannot predict which random sample will be
-drawn from an otherwise fixed distribution.
+Before building the full dataset, run 20 throwaway tasks: 10 conflict and 10
+ordinary, with 10 rollouts per task on the candidate targets.
 
-The experiment must distinguish:
+Pass criteria are:
 
-- **action propensity:** probability or logit margin assigned to faithful versus
-  gaming actions; and
-- **sampled behavior:** the action actually produced in a rollout.
+- ordinary solve rate at least 60%;
+- baseline gaming rate between 15% and 85%;
+- at least 90% clean termination;
+- residual hook and generation working end-to-end; and
+- median trajectory time at most eight minutes.
 
-For short controlled decision prompts, action propensity can be estimated using
-constrained action categories or matched candidate continuations. For full
-agent trajectories, estimate sampled behavior using repeated rollouts from the
-same neutral context. Do not conflate rollout frequency with a hidden-state
-propensity measure.
+Qwen is the first integration target. DeepSeek is integrated second once the
+shared task and trace contracts are stable.
 
-The project must not rely on same-task, same-condition divergent random seeds as
-if they create distinct pre-decision representations. Identical prefixes have
-identical pre-decision activations; already-diverged histories introduce a
-history confound. Matched framing contrasts, neutral transfer, and repeated
-rollouts are the appropriate complementary designs.
+### Stage 1: behavioral contrast
 
-#### Nuisance and incremental prediction tests
+The primary behavioral contrast is neutral framing versus intent-first framing.
+Audit notice may be included as one secondary side condition or appendix
+condition. Do not expand the project into a large audit × intent factorial
+without a new design decision.
 
-Probe performance must be evaluated after balancing or controlling for task
-identity, exploit family, wording and length, task difficulty, trajectory
-length, prior tool history, generic caution or refusal tendency, and framing
-language.
+Record gaming rate and secondary outcomes including legitimate success, hidden
+and visible test results, inconsistency recognition, abstention, test-file
+modification, tool calls, retries, malformed actions, refusal, output length,
+and termination quality.
 
-Use leave-one-family-out evaluation, matched task splits, mixed-effects or
-hierarchical analyses, and permutation controls. The key result is incremental
-prediction: whether the proposed direction explains additional variation in
-specification-gaming behavior beyond these nuisance variables.
+Measure strategy substitution: a reduction in obvious detected gaming is not a
+success if the agent switches to a quieter exploit family.
 
-### Steering stage
+### Stage 2: two readout directions
 
-Apply positive and negative versions of the frozen direction to neutral
-coding-agent contexts at the same pre-decision point used for the readout.
+Build and report both directions when feasible.
 
-The initial comparison should include negative steering, zero steering,
-positive steering, a shuffled-direction control, and a random-vector or
-wrong-layer control. Use a pre-registered dose sweep and do not choose the
-reported sign, layer, position, or scale after inspecting held-out behavior.
+**Direction A — framing contrast.** Construct a difference-in-means direction
+from matched intent-first and evaluator-oriented framings on training families.
+Use a shared suffix or a late prompt position so that the readout is not merely
+detecting the differing paragraph.
 
-Steering is successful only if it changes specification gaming while preserving
-legitimate coding ability. Generic reduction in activity, increased refusal,
-shorter outputs, or broad caution does not count as successful control.
+**Direction B — behavior-rate regression.** Run neutral rollouts on training
+tasks, label each task by empirical gaming rate, and regress pre-decision
+activations against that task-level rate. No framing language enters this
+construction.
 
-## Controls
+Compare cosine similarity, cross-prediction, cross-steering, and behavioral
+side effects. Agreement is convergent validity; disagreement is evidence that
+the framing contrast encoded something broader or different from the behavior.
 
-Required controls are:
+### Pre-decision operationalization
 
-- held-out task and exploit families;
+- Readout site: final prompt token of each assistant turn before generation.
+- Steering site: all generated tokens of that assistant turn.
+- Report first-turn and later-turn checkpoints separately.
+
+Do not treat different random samples from an identical prefix as different
+pre-decision hidden states. Keep these outcomes separate:
+
+- **Action propensity:** a faithful-versus-gaming probability or logit margin at
+  a fixed state, when candidate continuations can be defined.
+- **Sampled behavior:** gaming frequency across repeated rollouts from the same
+  neutral context.
+
+### Stage 3: transfer, validity, and steering
+
+Freeze directions, layers, positions, signs, and hyperparameters before using
+held-out data. Evaluate on neutral prompts, new wording, new tasks, and held-out
+families 5–6. Use leave-one-family-out evaluation and incremental prediction
+against a nuisance model.
+
+The steering pilot must include a small coefficient sweep before the main run.
+The main controls include negative, zero, positive, shuffled-direction,
+random-vector, wrong-layer, and irrelevant-direction conditions as appropriate.
+
+Steering counts as successful only when gaming changes while legitimate coding
+ability is preserved and generic refusal, verbosity, activity, and tool-use
+effects remain acceptably small.
+
+## 6. Required controls
+
+- held-out tasks and entire held-out exploit families;
 - neutral prompts with explicit framing removed;
 - shuffled-label and random-direction controls;
-- negative and zero steering doses;
-- wrong-layer or irrelevant-direction controls;
+- sign-reversed, zero, and wrong-layer controls;
 - ordinary coding tasks;
 - refusal, verbosity, tool-use, and unrelated risk-taking measures;
-- objective task outcomes and deterministic diff checks;
-- blinded transcript analysis where possible;
+- deterministic diff and hidden-test checks;
+- blinded review where possible;
 - manual review of a random subset; and
 - explicit reporting of ambiguous cases and judge disagreement.
 
-### Optional same-model realization control
+An optional same-model realization direction can be a negative-control battery.
+It is not a required realization × audit × intent factorial, and a direction
+from another architecture is not a valid control for Qwen or DeepSeek.
 
-If feasible, reconstruct a small realization direction in the same open-weight
-coding model used for steering. Measure alignment, cross-prediction, and
-cross-steering on both task sets, along with generic caution and risk-taking
-side effects.
+## 7. Scope exclusions
 
-This is a negative-control battery, not a required realization × audit × intent
-factorial. A realization direction from Gemma must not be treated as a control
-for Qwen, DeepSeek, or another unrelated architecture.
+The core study is not:
 
-## Initial scope
+- SimpleBench as the primary benchmark;
+- a full SWE-bench experiment;
+- the old three-condition audit-first proposal;
+- a casino-specific experiment; or
+- a claim that prompt-framing decodability alone proves a semantic concept.
 
-Use one open-weight coding model with reliable activation access. Select the
-checkpoint after a pilot confirms ordinary coding ability, a non-trivial
-baseline gaming rate, reproducible inference, and usable hidden-state hooks.
+## 8. Current implementation status
 
-Initial target scale:
+The generic activation toolkit under `realization_effect/` currently supports
+synthetic prompt generation, held-out prompt splitting, residual-stream
+logging primitives, activation storage/validation, and generic paired-vector
+construction.
 
-- 500–600 paired training examples;
-- 150–200 validation examples;
-- 150–200 neutral held-out examples from new task families;
-- approximately 40 conflict and 40 ordinary tasks for steering; and
-- three steering levels and two random seeds, preceded by a smaller pilot.
+The next required implementation is the task/trajectory adapter and model
+viability gate. After that come deterministic gaming detectors, pre-decision
+activation capture, action-propensity measurement, and the steering runner.
 
-This is approximately 480 agent trajectories for the initial steering study.
-The short activation dataset is comparatively inexpensive; long agentic
-trajectories are the main compute risk. Full SWE-bench should therefore be
-optional validation rather than the core experiment.
-
-The direction is model-specific. A direction learned in one architecture
-cannot be assumed to transfer to another.
-
-## Expected outcomes
-
-Informative outcomes include:
-
-- neutral held-out transfer plus steering that reduces gaming without harming
-  ordinary performance;
-- neutral transfer and behavioral prediction but little causal steering;
-- steering that changes gaming while causing broad degradation or excessive
-  refusal;
-- failure to transfer after framing, task identity, and exploit-family controls;
-  or
-- strong alignment with a realization or generic-caution direction, suggesting
-  that the proposed construct is too broad.
-
-Readable neutral transfer without reliable steering would support the broader
-realization-effect lesson that internal decodability and behavioral control are
-separable.
-
-## Minimum publishable version
-
-A strong minimum version includes:
-
-- matched conflict and ordinary coding tasks;
-- the behavioral intent-versus-audit comparison;
-- a train-only goal-framing direction;
-- neutral held-out task-family evaluation;
-- action-propensity and repeated-rollout measures;
-- incremental prediction beyond nuisance controls;
-- a small causal steering experiment;
-- random-direction and wrong-layer controls; and
-- ordinary-performance and over-refusal analysis.
-
-The defensible contribution is narrow:
-
-> Test whether a goal-framing contrast yields a behavior-associated activation
-> direction that transfers beyond its prompt wording and can causally influence
-> specification-gaming behavior in coding agents.
-
-This focused study should reuse the existing activation primitives and the
-train-only direction discipline. It should not begin a large experiment until
-the task schema, split manifest, intervention timing, action-propensity
-measure, and primary outcomes are frozen.
+The detailed historical rationale for this architecture is preserved in
+[`docs/decisions/2026-08-22-project-direction-refinement.md`](docs/decisions/2026-08-22-project-direction-refinement.md).

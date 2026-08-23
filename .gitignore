@@ -216,3 +216,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local Google Docs connector exports and trusted-read snapshots
+bridge/
+
+# Local experiment data and model-run outputs
+/data/raw/
+/data/processed/
+/data/runs/
+/data/cache/

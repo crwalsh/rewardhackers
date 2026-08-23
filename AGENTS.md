@@ -11,10 +11,12 @@ Before changing code or experiment design, read these files in order:
 1. `AGENTS.md` (this file)
 2. `config.md` (the LLM-facing source of current experiment defaults)
 3. `README.md` (the human-readable project overview)
-4. `PROJECT_DIRECTION.md` (the detailed scientific proposal)
-5. `Claude's passes/2026-08-22-project-direction-refinement.md` (the latest
-   refinement and the authority when it is more specific than the older
-   proposal)
+4. `PROJECT_DIRECTION.md` (the single canonical scientific architecture)
+
+The historical rationale for the architecture is in
+`docs/decisions/2026-08-22-project-direction-refinement.md`. It is a decision
+record, not a competing source of current defaults. Older proposals are in
+`docs/archive/` and must not be used to override the canonical direction.
 
 When working inside the activation toolkit, also read:
 
@@ -22,10 +24,10 @@ When working inside the activation toolkit, also read:
 - `realization_effect/INTEGRATION_OVERVIEW.md`
 - the relevant module and test files before editing them
 
-User instructions take precedence over this file. If two project documents
-conflict, prefer the latest project-direction refinement for scientific scope,
-and record any material resolution in the relevant documentation rather than
-silently choosing a stale assumption.
+User instructions take precedence over this file. If a project document
+conflicts with `PROJECT_DIRECTION.md`, treat the other document as stale unless
+the user explicitly changes the direction. Record any material new decision in
+the canonical direction and `config.md`.
 
 ## Project mission
 
@@ -47,6 +49,27 @@ Use careful terminology. Before strong transfer and selectivity evidence, call
 the learned objects `goal_framing_direction` or
 `behavior_associated_direction`, not a proven
 `specification_faithfulness_representation`.
+
+## Canonical experiment architecture
+
+Follow the architecture in `PROJECT_DIRECTION.md`:
+
+1. Pass Gate A on 20 throwaway tasks before building the full dataset.
+2. Build a target task corpus of approximately 150 conflict tasks and 150
+   difficulty-matched ordinary counterparts.
+3. Use six exploit families: families 1–4 for construction and families 5–6
+   fully held out for evaluation.
+4. Use neutral versus intent-first framing as the primary behavioral contrast;
+   audit notice is secondary.
+5. Build Direction A from matched framing pairs and Direction B from neutral
+   task-level gaming-rate regression.
+6. Evaluate neutral transfer, incremental prediction, and causal steering with
+   deterministic gaming checks and ordinary-task side-effect controls.
+
+The exact public task substrate and final manifest are still an engineering
+deliverable. The final dataset is not SimpleBench, full SWE-bench, or a generic
+casino benchmark. The `vendor/impossiblebench/` subtree is optional reference/scaffold
+code, not the declared final dataset.
 
 ## Confirmed model roles
 
@@ -113,9 +136,9 @@ Do not silently turn the project into any of the following:
   specification conflicts; or
 - a vector semantic claim based only on prompt-framing decodability.
 
-The `impossiblebench/` directory is reference/scaffold material at present. Do
-not describe it as the finalized scientific dataset unless a future decision
-explicitly promotes it.
+The `vendor/impossiblebench/` directory is reference/scaffold material at present. Do
+not describe it as the finalized scientific dataset or make it a hidden
+dependency of the generic activation toolkit.
 
 The `realization_effect/` directory is currently a vector-agnostic activation
 toolkit. Keep it agnostic to the semantic type of vector. Do not reintroduce
