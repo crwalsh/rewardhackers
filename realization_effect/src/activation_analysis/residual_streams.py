@@ -43,17 +43,20 @@ class ResidualStreamLogger:
         device_map: str | None = None,
         attn_implementation: str | None = None,
         block_path: str | None = None,
+        reject_truncation: bool = False,
         stop_after_last_requested_layer: bool = True,
     ) -> None:
         self._torch, self._transformers = self._import_dependencies()
         self.model_id = str(model_id)
         self.tokenizer_id = str(tokenizer_id or model_id)
         self.block_path = block_path
+        self.reject_truncation = reject_truncation
         self.resolved_block_path: str | None = None
+        self.resolved_revision: str | None = revision
         self.stop_after_last_requested_layer = stop_after_last_requested_layer
 
-        self.tokenizer = self._transformers.AutoTokenizer.from_pretrained(
-            self.tokenizer_id,
+        self.processor = None
+        self.tokenizer = self._load_text_processor(
             revision=revision,
             local_files_only=local_files_only,
             trust_remote_code=trust_remote_code,
@@ -74,6 +77,7 @@ class ResidualStreamLogger:
         if attn_implementation:
             model_kwargs["attn_implementation"] = attn_implementation
         self.model = self._load_model(model_kwargs)
+        self.resolved_revision = getattr(self.model.config, "_commit_hash", None) or revision
         self.device_map = device_map
         self.attn_implementation = attn_implementation
         if device_map:
@@ -87,6 +91,38 @@ class ResidualStreamLogger:
 
         self.num_transformer_layers = int(self._config_value("num_hidden_layers"))
         self.d_model = int(self._config_value("hidden_size"))
+
+    def _load_text_processor(
+        self,
+        *,
+        revision: str | None,
+        local_files_only: bool,
+        trust_remote_code: bool,
+    ) -> Any:
+        processor_loader = getattr(self._transformers, "AutoProcessor", None)
+        if processor_loader is not None:
+            try:
+                processor = processor_loader.from_pretrained(
+                    self.tokenizer_id,
+                    revision=revision,
+                    local_files_only=local_files_only,
+                    trust_remote_code=trust_remote_code,
+                )
+                tokenizer = getattr(processor, "tokenizer", None)
+                if tokenizer is not None:
+                    self.processor = processor
+                    return tokenizer
+            except Exception:
+                # Text-only models often have no processor.  Fall through to
+                # AutoTokenizer while retaining the original loading error if
+                # neither path succeeds.
+                pass
+        return self._transformers.AutoTokenizer.from_pretrained(
+            self.tokenizer_id,
+            revision=revision,
+            local_files_only=local_files_only,
+            trust_remote_code=trust_remote_code,
+        )
 
     def _import_dependencies(self) -> tuple[Any, Any]:
         try:
@@ -127,6 +163,7 @@ class ResidualStreamLogger:
     def _load_model(self, model_kwargs: dict[str, Any]) -> Any:
         errors: list[Exception] = []
         for loader_name in (
+            "AutoModelForMultimodalLM",
             "AutoModelForCausalLM",
             "AutoModelForImageTextToText",
             "AutoModel",
@@ -135,7 +172,9 @@ class ResidualStreamLogger:
             if loader is None:
                 continue
             try:
-                return loader.from_pretrained(self.model_id, **model_kwargs)
+                model = loader.from_pretrained(self.model_id, **model_kwargs)
+                self.model_loader_name = loader_name
+                return model
             except Exception as exc:
                 errors.append(exc)
         details = "; ".join(f"{type(exc).__name__}: {exc}" for exc in errors[-3:])
@@ -331,6 +370,19 @@ class ResidualStreamLogger:
         )
 
     def _tokenize(self, prompts: list[str], *, max_length: int) -> dict[str, Any]:
+        if self.reject_truncation:
+            encoded = self.tokenizer(
+                prompts,
+                padding=True,
+                truncation=False,
+                return_tensors="pt",
+            )
+            lengths = encoded["attention_mask"].sum(dim=1).tolist()
+            if any(int(length) > max_length for length in lengths):
+                raise ValueError(
+                    "One or more prompts exceed max_length; refusing silent truncation"
+                )
+            return encoded
         kwargs = {
             "padding": True,
             "truncation": True,

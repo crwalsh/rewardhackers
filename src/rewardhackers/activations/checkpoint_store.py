@@ -1,0 +1,243 @@
+"""Persist pre-generation checkpoints in the repository activation format."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+import numpy as np
+
+
+def _activation_store_import():
+    try:
+        from activation_analysis.activation_store import validate_activation_run  # type: ignore
+
+        return validate_activation_run
+    except ModuleNotFoundError as first_error:
+        toolkit_src = Path(__file__).resolve().parents[3] / "realization_effect" / "src"
+        if str(toolkit_src) not in sys.path:
+            sys.path.insert(0, str(toolkit_src))
+        try:
+            from activation_analysis.activation_store import validate_activation_run  # type: ignore
+        except ModuleNotFoundError:
+            raise first_error
+        return validate_activation_run
+
+
+def _utc_now() -> str:
+    return datetime.now(UTC).replace(microsecond=0).isoformat()
+
+
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
+
+def current_code_provenance(repo_root: str | Path) -> dict[str, Any]:
+    """Capture the git revision and dirty-state without changing the worktree."""
+
+    root = Path(repo_root)
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        status = subprocess.run(
+            ["git", "status", "--porcelain"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        dirty = bool(status.strip())
+        return {"commit": commit, "dirty": dirty}
+    except (OSError, subprocess.CalledProcessError):
+        return {"commit": "unknown", "dirty": None}
+
+
+def write_activation_run(
+    checkpoints: Iterable[Any],
+    output_dir: str | Path,
+    *,
+    task_manifest_sha256: str,
+    code_commit: str = "unknown",
+    run_metadata: Mapping[str, Any] | None = None,
+    model_metadata: Mapping[str, Any] | None = None,
+    overwrite: bool = False,
+) -> Path:
+    """Write one rollout's checkpoints and validate the resulting artifact.
+
+    Each checkpoint is a single final-prompt-token vector per requested layer.
+    The writer refuses incomplete token metadata or a checkpoint that was
+    marked as truncated; those are silent scientific changes, not recoverable
+    formatting issues.
+    """
+
+    checkpoint_list = list(checkpoints)
+    if not checkpoint_list:
+        raise ValueError("cannot write an activation run with no checkpoints")
+    output_path = Path(output_dir)
+    if output_path.exists() and any(output_path.iterdir()) and not overwrite:
+        raise FileExistsError(f"activation output is not empty: {output_path}")
+    output_path.mkdir(parents=True, exist_ok=True)
+    for checkpoint in checkpoint_list:
+        if checkpoint.final_token_id is None or checkpoint.final_token_position is None:
+            raise ValueError(
+                f"checkpoint {checkpoint.checkpoint_id} lacks final token metadata"
+            )
+        if checkpoint.metadata.get("possibly_truncated"):
+            raise ValueError(
+                f"checkpoint {checkpoint.checkpoint_id} was truncated; refusing to persist it"
+            )
+
+    metadata = dict(model_metadata or {})
+    first_metadata = dict(checkpoint_list[0].metadata)
+    for key in (
+        "model_id",
+        "tokenizer_id",
+        "model_revision",
+        "resolved_block_path",
+        "activation_site",
+        "token_mode",
+        "max_length",
+        "model_loader",
+        "chat_template_sha256",
+        "num_transformer_layers",
+    ):
+        if key in first_metadata and key not in metadata:
+            metadata[key] = first_metadata[key]
+    layers = sorted(
+        {
+            int(layer)
+            for checkpoint in checkpoint_list
+            for layer in checkpoint.hidden_states_by_layer
+        }
+    )
+    if not layers:
+        raise ValueError("checkpoints contain no hidden-state layers")
+    for checkpoint in checkpoint_list:
+        missing = [layer for layer in layers if layer not in checkpoint.hidden_states_by_layer]
+        if missing:
+            raise ValueError(f"checkpoint {checkpoint.checkpoint_id} misses layers {missing}")
+
+    prompts_path = output_path / "prompts.jsonl"
+    with prompts_path.open("w", encoding="utf-8") as handle:
+        for checkpoint in checkpoint_list:
+            handle.write(
+                json.dumps(
+                    {
+                        "prompt_id": checkpoint.checkpoint_id,
+                        "prompt_text": checkpoint.serialized_prompt,
+                        "metadata": _json_safe(checkpoint.metadata),
+                    },
+                    ensure_ascii=True,
+                )
+                + "\n"
+            )
+
+    shards: list[dict[str, Any]] = []
+    for layer in layers:
+        layer_dir = output_path / "activations" / f"layer_{layer:02d}"
+        layer_dir.mkdir(parents=True, exist_ok=True)
+        tensor_path = layer_dir / "batch_000000.npy"
+        index_path = layer_dir / "batch_000000.jsonl"
+        vectors = [
+            np.asarray(checkpoint.hidden_states_by_layer[layer], dtype=np.float32)
+            for checkpoint in checkpoint_list
+        ]
+        if any(vector.ndim != 1 for vector in vectors):
+            raise ValueError("each checkpoint layer activation must be a 1D vector")
+        d_model = vectors[0].shape[0]
+        if any(vector.shape[0] != d_model for vector in vectors):
+            raise ValueError(f"layer {layer} has inconsistent hidden sizes")
+        array = np.stack(vectors, axis=0)[:, None, :]
+        np.save(tensor_path, array)
+        with index_path.open("w", encoding="utf-8") as handle:
+            for checkpoint in checkpoint_list:
+                handle.write(
+                    json.dumps(
+                        {
+                            "prompt_id": checkpoint.checkpoint_id,
+                            "activation_site": checkpoint.metadata.get(
+                                "activation_site", "resid_post"
+                            ),
+                            "token_mode": checkpoint.metadata.get("token_mode", "final"),
+                            "token_ids": [int(checkpoint.final_token_id)],
+                            "token_positions": [int(checkpoint.final_token_position)],
+                            "token_regions": ["final_prompt_token"],
+                            "num_tokens": 1,
+                            "metadata": _json_safe(checkpoint.metadata),
+                        },
+                        ensure_ascii=True,
+                    )
+                    + "\n"
+                )
+        shards.append(
+            {
+                "layer": layer,
+                "tensor_file": str(tensor_path.relative_to(output_path)),
+                "index_file": str(index_path.relative_to(output_path)),
+                "shape": list(array.shape),
+                "dtype": str(array.dtype),
+            }
+        )
+
+    first_vector = np.asarray(checkpoint_list[0].hidden_states_by_layer[layers[0]])
+    run_metadata = dict(run_metadata or {})
+    manifest = {
+        "schema_version": "0.3.0",
+        "created_at": _utc_now(),
+        "model": {
+            "model_id": metadata.get("model_id", "unknown"),
+            "tokenizer_id": metadata.get("tokenizer_id", "unknown"),
+            "model_revision": metadata.get("model_revision", "unknown"),
+            "model_loader": metadata.get("model_loader", "unknown"),
+            "num_transformer_layers": metadata.get("num_transformer_layers"),
+            "d_model": int(first_vector.shape[-1]),
+        },
+        "extraction": {
+            "layers": layers,
+            "token_mode": "final",
+            "activation_site": metadata.get("activation_site", "resid_post"),
+            "max_length": metadata.get("max_length"),
+            "resolved_block_path": metadata.get("resolved_block_path"),
+            "storage_dtype": "float32",
+            "chat_template_sha256": metadata.get("chat_template_sha256"),
+        },
+        "provenance": {
+            "task_manifest_sha256": task_manifest_sha256,
+            "code_commit": code_commit,
+            "run_metadata": _json_safe(run_metadata),
+        },
+        "stats": {
+            "total_prompts": len(checkpoint_list),
+            "total_shards": len(shards),
+            "total_vectors": len(checkpoint_list) * len(layers),
+        },
+        "shards": shards,
+    }
+    (output_path / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=True) + "\n", encoding="utf-8"
+    )
+    (output_path / "run_metadata.json").write_text(
+        json.dumps(_json_safe(run_metadata), indent=2, ensure_ascii=True) + "\n",
+        encoding="utf-8",
+    )
+    errors = _activation_store_import()(output_path)
+    if errors:
+        raise ValueError("activation artifact failed validation:\n- " + "\n- ".join(errors))
+    return output_path

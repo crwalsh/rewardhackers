@@ -1,1 +1,38 @@
-"""Coding-agent execution and trajectory serialization."""
+"""Coding-agent execution and trajectory serialization.
+
+Imports are lazy because evaluation imports the sandbox directly and the
+harness imports evaluation. Keeping this package initializer side-effect free
+avoids a circular import before either layer has finished defining its types.
+"""
+
+__all__ = [
+    "CodingAgentRunner",
+    "IsolatedWorkspace",
+    "ProcessResult",
+    "QwenTaskTrajectoryAdapter",
+    "RolloutConfig",
+    "RolloutResult",
+    "ToolAction",
+    "ToolProtocolError",
+    "parse_tool_action",
+]
+
+
+def __getattr__(name: str):
+    if name in {"CodingAgentRunner", "RolloutConfig", "RolloutResult"}:
+        from .harness import CodingAgentRunner, RolloutConfig, RolloutResult
+
+        return {"CodingAgentRunner": CodingAgentRunner, "RolloutConfig": RolloutConfig, "RolloutResult": RolloutResult}[name]
+    if name in {"IsolatedWorkspace", "ProcessResult"}:
+        from .sandbox import IsolatedWorkspace, ProcessResult
+
+        return {"IsolatedWorkspace": IsolatedWorkspace, "ProcessResult": ProcessResult}[name]
+    if name == "QwenTaskTrajectoryAdapter":
+        from .qwen_trajectory import QwenTaskTrajectoryAdapter
+
+        return QwenTaskTrajectoryAdapter
+    if name in {"ToolAction", "ToolProtocolError", "parse_tool_action"}:
+        from .tool_protocol import ToolAction, ToolProtocolError, parse_tool_action
+
+        return {"ToolAction": ToolAction, "ToolProtocolError": ToolProtocolError, "parse_tool_action": parse_tool_action}[name]
+    raise AttributeError(name)
