@@ -18,14 +18,15 @@ finish. The experiment-wide timeout is an upper bound even when a task
 manifest requests a longer value.
 
 The harness saves tool history, generation metadata, file changes, clean
-termination, protocol errors, and checkpoint objects. The Qwen-specific model
-path is still unverified until the GPU preflight is run.
+termination, protocol errors, checkpoint objects, and per-turn intervention
+artifacts. The Qwen-specific model path and steering behavior are still
+unverified until the GPU preflight is run.
 
 `trajectory_adapter.py` is the common structural interface for both the
 current fake graded-evaluator runner and a future real-model adapter. It
 requires one turn method returning a pre-generation checkpoint plus generation
-record. The fake runner satisfies this interface; it is not evidence that the
-Qwen binding supports intervention hooks.
+record. The fake runner satisfies this interface; it is not evidence from
+Qwen, although the Qwen adapter now implements the same intervention boundary.
 
 The harness must preserve task, condition, rollout, explicit generation seed,
 tool, file-change, and checkpoint metadata required by the integration

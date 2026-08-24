@@ -257,7 +257,7 @@ infrastructure:
   still_required:
     - deepseek_model_loading_and_encoding_adapter
     - deepseek_residual_hook_smoke_test
-    - real_qwen_hookable_intervention_binding_and_steering_smoke_test
+    - real_qwen_steering_preflight_and_intervention_trace_validation
     - real_model_propensity_runner_from_a_pinned_pre_decision_state
     - Gate_B_evidence_from_real_activation_artifacts
     - Gate_C_power_estimate_from_real_pilot_rollouts

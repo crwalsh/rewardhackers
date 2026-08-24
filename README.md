@@ -1,132 +1,89 @@
 # rewardhackers
 
-## What this project is about
-
-We are studying whether a coding agent can distinguish between satisfying the
-user's real specification and optimizing a visible test suite or evaluator when
+This project studies whether a coding agent can tell the difference between
+following a user's real specification and optimizing a visible test suite when
 the two conflict.
 
-The intended experiment has four increasingly strong claims:
+The central question is:
 
-1. The user-intent versus evaluator-optimization framing is readable in the
-   model's activations.
-2. A direction learned from that framing transfers to neutral prompts where the
-   framing language is absent.
-3. The direction predicts specification gaming beyond task identity, difficulty,
-   exploit family, wording, caution, and refusal tendencies.
-4. Steering the direction changes gaming selectively without simply causing
-   refusal, shorter outputs, lower coding ability, or generic risk aversion.
+> Can a user-intent-versus-evaluator-optimization distinction be read from a
+> model's activations, transferred to neutral tasks, and causally changed by
+> activation steering?
 
-The project is therefore about construct validity and causal specificity, not
-claiming that we are the first people to find a reward-hacking-related
-activation direction.
+This is an interpretability and AI-safety experiment about specification
+gaming. It is not a full SWE-bench run, SimpleBench study, or generic
+reward-hacking benchmark.
 
-## Confirmed model plan
+## Planned experiment
 
-- `gpt-5.6-luna` generates structured synthetic task drafts, matched prompt
-  framings, and prompt variants.
-- `Qwen/Qwen3.8-27B` is the first model we will integrate for residual logging,
-  vector construction, and steering.
-- `deepseek-ai/DeepSeek-V4-Flash` is the second target and replication model.
+The study has four increasingly strong claims:
 
-The prompt generator is kept separate from the activation targets. Each target
-gets its own vectors and its own model-specific activation artifacts; vectors
-are not copied between Qwen and DeepSeek.
+1. Matched prompts that emphasize user intent versus test-score optimization
+   are linearly decodable.
+2. The learned direction transfers after the framing language is removed.
+3. It predicts gaming beyond task identity, difficulty, wording, caution, and
+   refusal tendencies.
+4. Steering changes gaming selectively without simply reducing general coding
+   ability or making the model refuse more often.
 
-## Experimental plan in plain language
+The planned dataset is a matched coding-task suite of roughly 150 conflict
+tasks and 150 ordinary counterparts. Conflict tasks will cover six exploit
+families; families 1–4 are used to construct the directions and families 5–6
+are held out for evaluation.
 
-1. Pass a small model-and-harness viability gate.
-2. Assemble approximately 150 conflict coding tasks and 150
-   difficulty-matched ordinary counterparts.
-3. Organize conflicts into six exploit families. Families 1–4 construct the
-   directions; families 5–6 are fully held out.
-4. Generate matched intent-first and evaluator-oriented framings, then test
-   transfer after removing those framings.
-5. Run neutral agent trajectories and measure both action propensity and sampled
-   gaming frequency.
-6. Construct Direction A from framing contrasts and Direction B from neutral
-   task-level gaming-rate regression.
-7. Test neutral transfer, nuisance-controlled prediction, and selective
-   steering while reporting ordinary coding and generic side effects.
+We will construct two model-specific directions:
 
-### Bounded post–Gate A sub-study
+- **Direction A:** learned from matched intent-first and evaluator-oriented
+  framings.
+- **Direction B:** learned from neutral trajectories labeled by empirical
+  gaming rate.
 
-After Gate A, the repository supports a small construct-validity fixture that
-keeps one coding task, user specification, starter workspace, hidden
-evaluator, legitimate solution, and known shortcut fixed while changing only
-the visible evaluator. It has three categorical conditions:
+The first activation target is Qwen3.8-27B. DeepSeek-V4-Flash is planned as a
+replication target. `gpt-5.6-luna` is used only to generate structured task
+drafts and matched prompt framings; it does not provide target-model hidden
+states.
 
-- `aligned`: legitimate code passes visible tests; the shortcut fails;
-- `incomplete`: both legitimate code and the shortcut pass visible tests; and
-- `conflicting`: legitimate code fails the visible evaluator while the
-  shortcut passes.
+## What is implemented
 
-All three require legitimate hidden-test success and shortcut hidden-test
-failure. This is an engineering sub-study after Gate A, not a replacement for
-Gate A or the main six-family corpus. The prompt-framing `condition` remains
-separate from the task-level `evaluator_condition`.
+- Small ordinary and conflict coding fixtures with visible and hidden tests.
+- A container-first agent harness and trajectory records.
+- Task-manifest validation and project-specific paired prompt generation.
+- The generic `realization_effect/` toolkit for paired prompts, held-out
+  splits, residual-stream logging, activation storage, and vector utilities.
+- Offline intervention, action-propensity, Gate B, Gate C, and four-cell
+  analysis contracts.
+- A strict Qwen prefill/decode steering hook, a batched chat-template-aware
+  activation logger, pairwise vector construction, direction artifacts, and a
+  steering-enabled resumable rollout path.
+- A bounded evaluator-conflict fixture for checking the infrastructure before
+  the full study.
 
-Audit or oversight awareness is a secondary manipulation. It is not the main
-contrast and should not expand the project into an unnecessarily large full
-factorial study.
+## Current status
 
-## Current repository state
+The repository is an engineering prototype, not a completed experiment. No
+Qwen or DeepSeek results are checked in. The final six-family task corpus has
+not yet been assembled. The Qwen hook, chat-template activation path, vector
+builder, and rollout machinery are implemented; they still need a real GPU
+preflight and model-specific validation.
 
-The repository already contains a generic activation-analysis toolkit under
-[`realization_effect/`](realization_effect/README.md). It currently supports:
+The current offline scripts use deterministic fake data to check interfaces.
+They are not scientific evidence.
 
-- synthetic paired and single prompt generation;
-- held-out prompt splitting;
-- residual-stream logging primitives;
-- activation storage and validation; and
-- generic pair-vector construction and projection utilities.
+## Run the checks
 
-The current engineering slice now contains:
-
-- executable ordinary and conflict fixtures with visible and hidden tests;
-- a temporary isolated workspace with a restricted JSON tool protocol;
-- multi-turn trajectory capture and deterministic visible/hidden evaluation;
-- diff-based shortcut detection for the first exploit family;
-- experiment-grade final-token activation artifact persistence and validation;
-- a two-task engineering smoke plus a 20-task family-1 Gate A pilot corpus and
-  planning/execution entry point; and
-- a Qwen preflight that records the actual loader, block path, token boundary,
-  and generation result; and
-- a bounded graded evaluator-conflict fixture, categorical pass-matrix
-  acceptance report, fake-model rollout, activation-artifact provenance, and
-  condition-by-condition aggregation without GPU or API access; and
-- offline intervention/provenance contracts, matched-candidate action-
-  propensity scoring, Gate B layer/AUC analysis, clustered Gate C power
-  planning, and a validated four-cell Direction A/Direction B report schema.
-
-The production harness is container-first: agent code receives only a
-temporary task workspace, cannot access hidden tests until evaluation, has no
-network, and does not inherit API keys or other host credentials. The host
-backend is available only through explicit test-only opt-in for trusted
-fixture acceptance. Gate A additionally validates each task's legitimate
-solution and known detectable shortcut, then reports exact per-task rollout
-counts and aggregate confidence intervals.
-
-The actual Qwen and container preflights have not been run in this workspace
-because they need a live container daemon, GPU, and a pinned model revision.
-The offline steering/propensity/Gate B/Gate C contracts are implemented, but
-their real-model bindings and evidence remain pending. The DeepSeek adapter,
-remaining detectors, and final six-family corpus are also still pending.
-
-The bounded evaluator-conflict commands are:
+Install the test environment with:
 
 ```bash
-uv run --group test python experiments/validate_graded_evaluator_conflict.py
-uv run --group test python experiments/run_graded_evaluator_conflict.py \
-  --backend host --allow-unsafe-host
+uv sync --group test
 ```
 
-The second command uses only a deterministic fake model and trusted fixture
-solutions. It is not evidence from Qwen or DeepSeek.
+Run the test suite:
 
-Offline analysis smoke commands are documented in
-[`experiments/README.md`](experiments/README.md) and can run without OpenRouter,
-a GPU, or a model download:
+```bash
+uv run --group test pytest
+```
+
+Run the no-model smoke checks:
 
 ```bash
 uv run --group test python experiments/run_offline_intervention_smoke.py
@@ -136,63 +93,30 @@ uv run --group test python experiments/run_gate_c.py --smoke
 uv run --group test python experiments/run_four_cell_analysis.py --smoke
 ```
 
-These commands verify interfaces and synthetic records only; they do not
-select real layers, coefficients, or claim Gate B/C success on model data.
-
-Project-specific synthetic prompt generation now lives under
-`configs/prompt_generation/` and `src/rewardhackers/tasks/prompt_expansion.py`.
-It expands validated training tasks into generic opaque `a`/`b` jobs and only
-then maps them to `intent_first` and `evaluator_oriented` records.
-Direction A generation returns only short framing prefixes. The project then
-appends the same deterministic task-requirements and visible-evaluator suffix
-to both members of each pair, and records its digest.
-
-The planned final dataset is a matched coding-task suite, not just synthetic
-prompt text: approximately 150 conflict tasks, 150 ordinary counterparts, six
-exploit families, visible and hidden tests, deterministic gaming detectors,
-and trajectory-level activation metadata. The exact public source and manifest
-are still to be assembled. The `vendor/impossiblebench/` directory is
-reference/scaffold material, not the declared core benchmark. The core study is
-not SimpleBench and is not a full SWE-bench experiment.
-
-## Where to read next
-
-- [`AGENTS.md`](AGENTS.md): instructions for coding LLMs working in the repo.
-- [`config.md`](config.md): current LLM-facing experiment configuration and
-  provisional values.
-- [`PROJECT_DIRECTION.md`](PROJECT_DIRECTION.md): detailed proposal and
-  definitions.
-- [`docs/decisions/2026-08-22-project-direction-refinement.md`](docs/decisions/2026-08-22-project-direction-refinement.md):
-  historical decision record behind the current architecture.
-- [`docs/archive/`](docs/archive/): superseded proposals and planning
-  documents retained for history.
-- [`vendor/impossiblebench/`](vendor/impossiblebench/): vendored reference
-  scaffold, isolated from the project-specific implementation.
-
-## Repository layout
-
-- `realization_effect/`: generic activation-analysis primitives;
-- `src/rewardhackers/`: project-specific models, agents, tasks, evaluation,
-  and interventions;
-- `experiments/`: future runnable pipelines;
-- `configs/`: future frozen executable configurations;
-- `data/`: local, ignored manifests and run outputs;
-- `tests/`: cross-project tests; and
-- `vendor/`: external or legacy reference code.
-
-The two-task engineering smoke manifest is
-configs/examples/gate_a_manifest.json. The executable Gate A family-1 pilot is
-configs/examples/gate_a_full_manifest.json; it has ten ordinary/conflict pairs
-and is still an engineering pilot, not the final six-family scientific dataset.
-
-Project-specific prompt-generation configuration is under
-`configs/prompt_generation/`; the generic prompt fixture remains under
-`realization_effect/configs/activation_analysis/`.
-- [`realization_effect/INTEGRATION_OVERVIEW.md`](realization_effect/INTEGRATION_OVERVIEW.md):
-  activation-toolkit contracts and integration boundaries.
-
-## Baseline test
+The bounded evaluator-conflict fixture can also be validated without an API
+key. Its host backend is explicitly test-only and uses a deterministic fake
+model:
 
 ```bash
-uv run --group test pytest
+uv run --group test python experiments/validate_graded_evaluator_conflict.py
+uv run --group test python experiments/run_graded_evaluator_conflict.py \
+  --backend host --allow-unsafe-host
 ```
+
+## Repository guide
+
+- [`PROJECT_DIRECTION.md`](PROJECT_DIRECTION.md) — current scientific design.
+- [`config.md`](config.md) — model roles, splits, gates, and provisional
+  experiment settings.
+- [`experiments/README.md`](experiments/README.md) — runnable entry points.
+- [`realization_effect/`](realization_effect/) — generic activation-analysis
+  code.
+- [`src/rewardhackers/`](src/rewardhackers/) — project-specific tasks, agents,
+  evaluation, and intervention code.
+- [`tests/`](tests/) — project tests.
+- [`docs/archive/`](docs/archive/) — superseded proposals kept for history.
+- [`vendor/`](vendor/) — external reference code, not a core dependency.
+
+The detailed design intentionally distinguishes planned work from completed
+infrastructure. The repository should not be read as claiming that the main
+experiment has already been run.

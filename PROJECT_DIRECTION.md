@@ -1,7 +1,6 @@
 # Project Direction: Representation and Steering of Specification Gaming
 
-**Status:** canonical project direction, following the Claude refinement dated
-2026-08-22.
+**Status:** current experimental plan; data collection has not begun.
 
 This file replaces the older ImpossibleBench/audit-first proposal. The older
 proposal, task breakdown, and exported document are retained under
@@ -308,11 +307,12 @@ runtime; no unsafe host fallback is used.
 
 The next required step is to run the sandbox and Qwen preflights on a pinned
 GPU environment, then execute the family-1 Gate A pilot. Model-agnostic
-intervention and action-propensity contracts, offline Gate B/C analysis, and
-the four-cell A/B report schema now exist, but their real-model bindings and
-evidence remain pending. DeepSeek loading and the remaining exploit-family
-detectors are also pending. No real model/API call has been made by the
-repository tests.
+intervention and action-propensity contracts, direction artifact packaging,
+the model-specific Qwen generated-token hook, offline Gate B/C analysis, and
+the four-cell A/B report schema now exist. Real Qwen steering evidence remains
+pending until the GPU preflight succeeds. DeepSeek loading and the remaining
+exploit-family detectors are also pending. No real model/API call has been
+made by the repository tests.
 
 The bounded evaluator-conflict infrastructure is executable without model/API
 access through `experiments/validate_graded_evaluator_conflict.py` and

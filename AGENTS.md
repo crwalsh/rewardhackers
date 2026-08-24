@@ -230,16 +230,38 @@ The preflight must prove all of the following before a long run:
 - the intervention path changes the intended hidden state without corrupting
   output shape or termination.
 
+Preflight always executes both a zero-coefficient and a nonzero-coefficient
+steering check. If `--direction-artifact` is omitted, it constructs a
+deterministic same-model random control so the preflight cannot report success
+after testing only activation logging. The intervention trace records hook
+counts and the realized generated-state delta norm. `--gate-a` is reserved for
+the unsteered baseline and rejects `--direction-artifact`; run steering
+experiments without the Gate A flag.
+
 The revision must be a full immutable 40-character model commit. The run also
 records the resolved tokenizer commit, chat-template hash, thinking-mode
 setting, loader, attention implementation, requested/resolved dtype and
 device, and resolved block path. Do not compare runs that differ in those
 serving settings.
 
-The model-agnostic intervention contract and artifact writer now exist, but the
-final model-specific Qwen hook binding and real intervention smoke remain
-pending; the current Gate A runner covers the first four items through the
-harness and activation artifact writer.
+The model-agnostic intervention contract, direction artifact format, and
+model-specific Qwen hook binding now exist. The Qwen binding treats the first
+forward as prompt prefill, leaves it unchanged, and requires one-token cached
+decode forwards before steering generated-token states. The real intervention
+smoke remains pending; it must be run on the target GPU before any long run.
+
+The steering-enabled Gate A runner accepts `--direction-artifact`,
+`--steering-coefficient`, and the recorded control kind. It preserves the
+direction digest and per-turn intervention traces in each rollout artifact.
+
+Direction A activation construction is model-contract aware. Use
+`experiments/log_qwen_prompt_activations.py` to wrap generated project prompts
+with the exact coding-agent messages and Qwen chat template, then use
+`experiments/merge_activation_runs.py`, `build_direction_vector.py`, and
+`build_direction_artifact.py` in that order. The logger assigns complete prompt
+pairs to shards and records `prompt_serialization=qwen_chat_template`; a raw
+prompt activation run from the generic toolkit must not be packaged as a Qwen
+steering direction.
 
 The bounded post–Gate A graded evaluator-conflict infrastructure is separate
 from Gate A. Validate and smoke it without model/API access with:

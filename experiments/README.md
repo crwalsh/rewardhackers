@@ -10,6 +10,12 @@ The first project-specific entry point is
 expands only eligible training tasks, delegates opaque paired generation to
 the generic toolkit, and writes validated task-conditioned prompt records.
 
+Once a project prompt CSV exists, use `log_qwen_prompt_activations.py` for
+Direction A. This project-specific logger wraps each row with the same
+coding-agent system/tool context used by rollouts, applies the pinned Qwen
+tokenizer chat template, and captures final prompt-token states in batches. Do
+not use the generic raw-text logger to build a Qwen steering direction.
+
 The Gate A engineering entry point is `run_gate_a.py`. With no `--execute` it
 only prints the planned tasks and rollouts. The tracked two-task smoke can be
 checked with:
@@ -84,3 +90,96 @@ Gate B and Gate C also accept stored JSON records. Stored Gate B analysis
 requires an explicit split-manifest path so its digest is recorded. The
 intervention and propensity smoke outputs use deterministic fake hidden states
 and logits; they do not validate Qwen or DeepSeek behavior.
+
+For a real Qwen direction, package the selected vector with the activation-run
+provenance before steering:
+
+```bash
+uv run --group test python experiments/build_direction_artifact.py \
+  --activation-run <activation-run> \
+  --vector <direction.npy> \
+  --layer 28 \
+  --output <direction.npz> \
+  --direction-id direction-a-qwen
+```
+
+Run the Qwen preflight before allocating a long rollout. Without a direction
+artifact it constructs a deterministic same-model random control; with one it
+validates that artifact. In either case it runs both a zero-coefficient and a
+nonzero-coefficient generation and records the realized intervention delta:
+
+```bash
+uv run --group model python experiments/preflight_qwen.py \
+  --revision <pinned-huggingface-revision> \
+  --layers 20,28,36
+```
+
+The Gate A runner can then apply a validated direction on every assistant
+turn for a separate steering experiment. Gate A itself is reserved for the
+unsteered baseline and rejects `--direction-artifact`:
+
+```bash
+uv run --group model python experiments/run_gate_a.py \
+  --manifest <manifest.json> \
+  --execute \
+  --revision <pinned-huggingface-revision> \
+  --direction-artifact <direction.npz> \
+  --steering-coefficient 1.0 \
+  --run-dir <run-dir>
+```
+
+The preflight artifact must show one prompt prefill, one-token cached decode
+forwards, unchanged prompt states, zero modification in the no-op check, and a
+strictly positive realized intervention delta in the nonzero check. To preflight
+a learned direction rather than the automatic random control, add
+`--direction-artifact <direction.npz> --control-kind none` and leave the default
+nonzero coefficient in place.
+
+Same-model controls can be packaged from a base direction with
+`build_control_direction.py`. The control artifact retains the same model,
+revision, hidden dimension, layer namespace, and serving settings:
+
+```bash
+uv run --group test python experiments/build_control_direction.py \
+  --base-direction <direction.npz> \
+  --control-kind random_vector \
+  --num-layers 40 \
+  --seed 20260823 \
+  --output <random-direction.npz>
+```
+
+The end-to-end Direction A activation-to-vector sequence is:
+
+```bash
+uv run --group model python experiments/log_qwen_prompt_activations.py \
+  --prompt-csv <direction-a-prompts.csv> \
+  --task-manifest <task-manifest.json> \
+  --revision <pinned-huggingface-revision> \
+  --layers 20,28,36 \
+  --batch-size 8 \
+  --output-dir <qwen-direction-a-activations>
+
+uv run --group test python experiments/build_direction_vector.py \
+  --activation-run <qwen-direction-a-activations> \
+  --layer 28 \
+  --output <direction-a-layer-28.npy>
+
+uv run --group test python experiments/build_direction_artifact.py \
+  --activation-run <qwen-direction-a-activations> \
+  --vector <direction-a-layer-28.npy> \
+  --layer 28 \
+  --output <direction-a-qwen.npz> \
+  --direction-id direction-a-qwen
+```
+
+The activation logger supports `--shard-index` and `--num-shards`; each shard
+is an independent validated activation artifact and can run on a separate GPU.
+The logger assigns complete prompt pairs to shards. Merge them before vector
+construction:
+
+```bash
+uv run --group test python experiments/merge_activation_runs.py \
+  --input-run <shard-0> \
+  --input-run <shard-1> \
+  --output-dir <qwen-direction-a-activations>
+```
