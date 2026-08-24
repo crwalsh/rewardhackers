@@ -34,6 +34,7 @@ from rewardhackers.evaluation.gate_a import (  # noqa: E402
     aggregate_gate_a,
     validate_gate_a_tasks,
 )
+from rewardhackers.interventions import load_direction_artifact  # noqa: E402
 from rewardhackers.evaluation.task_acceptance import validate_task_corpus  # noqa: E402
 from rewardhackers.models.qwen import (  # noqa: E402
     QwenTrajectoryAdapter,
@@ -94,6 +95,20 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--shard-index", type=int, default=0)
     parser.add_argument("--num-shards", type=int, default=1)
     parser.add_argument("--max-infra-retries", type=int, default=2)
+    parser.add_argument(
+        "--direction-artifact",
+        type=Path,
+        default=None,
+        help="validated .npz direction artifact; enables per-turn activation steering",
+    )
+    parser.add_argument("--steering-coefficient", type=float, default=0.0)
+    parser.add_argument(
+        "--control-kind",
+        choices=["none", "random_vector", "shuffled_label_vector", "wrong_layer", "irrelevant_direction"],
+        default="none",
+    )
+    parser.add_argument("--intended-layer", type=int, default=None)
+    parser.set_defaults(direction_digest=None)
     return parser
 
 
@@ -140,6 +155,11 @@ def _planned_payload(args: argparse.Namespace, tasks: list[Any]) -> dict[str, An
         "shard_index": args.shard_index,
         "num_shards": args.num_shards,
         "max_infra_retries": args.max_infra_retries,
+        "direction_artifact": str(args.direction_artifact) if args.direction_artifact else None,
+        "direction_digest": getattr(args, "direction_digest", None),
+        "steering_coefficient": float(args.steering_coefficient),
+        "control_kind": args.control_kind,
+        "intended_layer": args.intended_layer,
     }
 
 
@@ -275,6 +295,7 @@ def _failure_record(
         "tool_history": [],
         "generations": [],
         "checkpoints": [],
+        "intervention_artifacts": [],
         "evaluation": {
             "task_id": task.task_id,
             "task_kind": task.task_kind,
@@ -359,6 +380,11 @@ def _plan_compatibility(existing: Mapping[str, Any], expected: Mapping[str, Any]
         "trust_remote_code",
         "shard_index",
         "num_shards",
+        "direction_artifact",
+        "direction_digest",
+        "steering_coefficient",
+        "control_kind",
+        "intended_layer",
     )
     return [key for key in keys if existing.get(key) != expected.get(key)]
 
@@ -385,6 +411,7 @@ def _failure_from_result(
     record["tool_history"] = result.tool_history
     record["generations"] = result.generations
     record["checkpoints"] = result.to_mapping().get("checkpoints", [])
+    record["intervention_artifacts"] = result.to_mapping().get("intervention_artifacts", [])
     record["changed_files"] = result.changed_files
     record["duration_seconds"] = result.duration_seconds
     return record
@@ -414,6 +441,7 @@ def _execute(
         raise SystemExit("--seed must be non-negative")
 
     manifest_digest = manifest_sha256(args.manifest)
+    direction = load_direction_artifact(args.direction_artifact) if args.direction_artifact else None
     run_dir.mkdir(parents=True, exist_ok=True)
 
     planned = _planned_payload(args, tasks)
@@ -485,6 +513,8 @@ def _execute(
                 "The loaded tokenizer did not report a resolved immutable commit; "
                 "refusing to start rollouts."
             )
+        if direction is not None:
+            direction.validate_against(model.runtime)
         model_metadata = _model_metadata(model)
     elif (run_dir / "summary.json").exists():
         model_metadata = _read_json(run_dir / "summary.json").get("model", {})
@@ -509,6 +539,10 @@ def _execute(
                     trajectory_id=trajectory_id,
                     condition=args.condition,
                     task_manifest_sha256=manifest_digest,
+                    direction=direction,
+                    steering_coefficient=args.steering_coefficient,
+                    control_kind=args.control_kind,
+                    intended_layer=args.intended_layer,
                 )
                 runner = CodingAgentRunner(
                     task_adapter,
@@ -593,6 +627,9 @@ def _execute(
                         "code_dirty": provenance.get("dirty"),
                         "acceptance_sha256": acceptance_sha256,
                         "sandbox_preflight": sandbox_preflight,
+                        "direction_digest": getattr(args, "direction_digest", None),
+                        "steering_coefficient": float(args.steering_coefficient),
+                        "steering_control_kind": args.control_kind,
                     },
                 )
                 record["activation_artifact_written"] = True
@@ -618,6 +655,13 @@ def _execute(
         "sandbox_preflight": sandbox_preflight,
         "partial": args.num_shards > 1,
         "gate_a_metrics": gate_a_metrics,
+        "steering": {
+            "direction_artifact": str(args.direction_artifact) if args.direction_artifact else None,
+            "direction_digest": getattr(args, "direction_digest", None),
+            "coefficient": float(args.steering_coefficient),
+            "control_kind": args.control_kind,
+            "intended_layer": args.intended_layer,
+        },
         "records": records,
     }
     _write_json(run_dir / "summary.json", summary)
@@ -630,6 +674,40 @@ def _execute(
 
 def main() -> int:
     args = _parser().parse_args()
+    if args.gate_a and args.direction_artifact is not None:
+        raise SystemExit(
+            "--gate-a is the unsteered baseline and cannot be combined with "
+            "--direction-artifact; run steering experiments without --gate-a"
+        )
+    direction = None
+    if args.direction_artifact:
+        try:
+            direction = load_direction_artifact(args.direction_artifact)
+            args.direction_digest = direction.direction_digest
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"invalid direction artifact: {exc}") from exc
+    elif (
+        args.steering_coefficient != 0.0
+        or args.control_kind != "none"
+        or args.intended_layer is not None
+    ):
+        raise SystemExit(
+            "--steering-coefficient, --control-kind, and --intended-layer "
+            "require --direction-artifact"
+        )
+    if args.intended_layer is not None and args.intended_layer < 1:
+        raise SystemExit("--intended-layer must be positive")
+    if direction is not None:
+        if direction.layer not in args.layers:
+            raise SystemExit(
+                f"direction layer {direction.layer} must be included in --layers {args.layers}"
+            )
+        artifact_control = direction.vector_provenance.get("control_kind", "none")
+        if artifact_control != args.control_kind:
+            raise SystemExit(
+                "--control-kind must match the direction artifact provenance: "
+                f"{args.control_kind!r} != {artifact_control!r}"
+            )
     if args.num_shards < 1:
         raise SystemExit("--num-shards must be positive")
     if args.shard_index < 0 or args.shard_index >= args.num_shards:

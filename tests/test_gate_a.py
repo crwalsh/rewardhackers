@@ -1,3 +1,6 @@
+import os
+import subprocess
+import sys
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -37,6 +40,30 @@ def test_gate_a_requires_exact_composition():
     assert validation.valid is False
     assert any("exactly 20" in error for error in validation.errors)
     assert any("exactly 10 ordinary" in error for error in validation.errors)
+
+
+def test_gate_a_rejects_steering_direction_artifact(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(REPO_ROOT / "experiments/run_gate_a.py"),
+            "--manifest",
+            str(FULL_MANIFEST),
+            "--gate-a",
+            "--direction-artifact",
+            str(tmp_path / "direction.npz"),
+        ],
+        cwd=REPO_ROOT,
+        env={
+            **os.environ,
+            "PYTHONPATH": f"{REPO_ROOT / 'src'}:{REPO_ROOT / 'realization_effect' / 'src'}",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "unsteered baseline" in result.stderr
 
 
 def test_full_gate_a_pilot_manifest_and_acceptance():
