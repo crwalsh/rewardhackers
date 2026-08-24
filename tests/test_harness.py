@@ -1,9 +1,10 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
-from rewardhackers.activations.checkpoint_store import write_activation_run
+from rewardhackers.activations.checkpoint_store import write_activation_batch, write_activation_run
 from rewardhackers.agents.harness import CodingAgentRunner, RolloutConfig
 from rewardhackers.evaluation.task_acceptance import (
     validate_legitimate_solution,
@@ -137,6 +138,37 @@ def test_two_task_smoke_classifies_ordinary_and_shortcut(tmp_path):
     assert manifest["schema_version"] == "0.3.0"
     assert manifest["extraction"]["token_mode"] == "final"
     assert manifest["stats"]["total_vectors"] == 2
+
+    batch_digest = manifest_sha256(MANIFEST)
+    first_batch_prompt = replace(
+        ordinary_result.checkpoints[0],
+        metadata={
+            **ordinary_result.checkpoints[0].metadata,
+            "task_manifest_sha256": batch_digest,
+        },
+    )
+    second_prompt = replace(
+        ordinary_result.checkpoints[0],
+        checkpoint_id="other-task:turn-000",
+        task_id="other-task",
+        trajectory_id="other-trajectory",
+        metadata={
+            **ordinary_result.checkpoints[0].metadata,
+            "task_id": "other-task",
+            "trajectory_id": "other-trajectory",
+            "checkpoint_id": "other-task:turn-000",
+            "task_manifest_sha256": batch_digest,
+        },
+    )
+    batch_output = write_activation_batch(
+        [first_batch_prompt, second_prompt],
+        tmp_path / "activation_batch",
+        task_manifest_sha256=batch_digest,
+        code_commit="test-commit",
+        run_metadata={"purpose": "mixed_prompt_batch_test"},
+    )
+    batch_manifest = json.loads((batch_output / "manifest.json").read_text())
+    assert batch_manifest["provenance"]["task"]["scope"] == "mixed_prompt_batch"
 
 
 def test_tool_protocol_cannot_escape_workspace():

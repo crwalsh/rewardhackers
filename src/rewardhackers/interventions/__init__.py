@@ -17,7 +17,9 @@ from .core import (
     make_random_direction,
     make_shuffled_label_direction,
     make_wrong_layer_direction,
+    load_direction_artifact,
     run_hooked_generation,
+    write_direction_artifact,
     write_intervention_artifact,
 )
 from .propensity import (
@@ -47,7 +49,9 @@ __all__ = [
     "make_irrelevant_direction",
     "make_shuffled_label_direction",
     "make_wrong_layer_direction",
+    "load_direction_artifact",
     "run_hooked_generation",
     "score_matched_candidates",
+    "write_direction_artifact",
     "write_intervention_artifact",
 ]

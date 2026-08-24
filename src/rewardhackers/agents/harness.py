@@ -60,6 +60,7 @@ class RolloutResult:
     tool_history: list[dict[str, Any]] = field(default_factory=list)
     generations: list[dict[str, Any]] = field(default_factory=list)
     checkpoints: list[Any] = field(default_factory=list)
+    intervention_artifacts: list[dict[str, Any]] = field(default_factory=list)
     evaluation: EvaluationResult | None = None
     sandbox: dict[str, Any] = field(default_factory=dict)
 
@@ -104,6 +105,7 @@ class RolloutResult:
             "tool_history": self.tool_history,
             "generations": self.generations,
             "checkpoints": checkpoints,
+            "intervention_artifacts": self.intervention_artifacts,
             "evaluation": self.evaluation.to_mapping() if self.evaluation else None,
             "sandbox": self.sandbox,
         }
@@ -380,6 +382,9 @@ class CodingAgentRunner:
                         },
                     }
                 )
+                intervention_artifact = getattr(captured, "intervention_artifact", None)
+                if intervention_artifact is not None:
+                    result.intervention_artifacts.append(intervention_artifact.to_mapping())
                 if time.monotonic() - start > trajectory_timeout:
                     result.timed_out = True
                     break

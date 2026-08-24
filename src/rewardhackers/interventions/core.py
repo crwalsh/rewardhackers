@@ -319,6 +319,8 @@ class InterventionSpec:
                 "readout": "final_prompt_token_before_generation",
                 "steering": "all_generated_tokens_of_assistant_turn",
                 "prompt_tokens_modified": False,
+                "first_sampled_token_logit_unsteered": True,
+                "first_sampled_token_hidden_state_is_steered_on_next_decode": True,
                 "turn_index_zero_is_first_turn": True,
             },
             "vector_provenance": dict(self.direction.vector_provenance),
@@ -332,6 +334,15 @@ class InterventionTrace:
     prompt_calls: int
     generated_calls: int
     modified_generated_calls: int
+    prompt_sequence_lengths: tuple[int, ...] = ()
+    generated_sequence_lengths: tuple[int, ...] = ()
+    generated_delta_l2: float = 0.0
+
+    @property
+    def intervention_delta_l2(self) -> float:
+        """Name the realized generated-state delta for serialized consumers."""
+
+        return self.generated_delta_l2
 
 
 class GenerationHook(Protocol):
@@ -364,6 +375,9 @@ class GenerationInterventionHook:
         self._prompt_calls = 0
         self._generated_calls = 0
         self._modified_generated_calls = 0
+        self._prompt_sequence_lengths: list[int] = []
+        self._generated_sequence_lengths: list[int] = []
+        self._generated_delta_l2_squared = 0.0
 
     @property
     def trace(self) -> InterventionTrace:
@@ -371,7 +385,28 @@ class GenerationInterventionHook:
             prompt_calls=self._prompt_calls,
             generated_calls=self._generated_calls,
             modified_generated_calls=self._modified_generated_calls,
+            prompt_sequence_lengths=tuple(self._prompt_sequence_lengths),
+            generated_sequence_lengths=tuple(self._generated_sequence_lengths),
+            generated_delta_l2=float(np.sqrt(self._generated_delta_l2_squared)),
         )
+
+    def _record_sequence_length(self, phase: str, shape: Any) -> None:
+        if len(shape) < 2:
+            return
+        sequence_length = int(shape[-2])
+        if phase == PROMPT_PHASE:
+            self._prompt_sequence_lengths.append(sequence_length)
+        elif phase == GENERATED_PHASE:
+            self._generated_sequence_lengths.append(sequence_length)
+
+    def _record_delta_l2(self, delta: Any) -> None:
+        """Accumulate the realized hidden-state intervention magnitude."""
+
+        if hasattr(delta, "detach"):
+            squared = delta.detach().float().pow(2).sum().item()
+        else:
+            squared = np.square(np.asarray(delta, dtype=np.float64)).sum()
+        self._generated_delta_l2_squared += float(squared)
 
     def __call__(
         self,
@@ -398,15 +433,68 @@ class GenerationInterventionHook:
             )
         if phase == PROMPT_PHASE:
             self._prompt_calls += 1
+            self._record_sequence_length(phase, states.shape)
             return states.copy()
         if phase != GENERATED_PHASE:
             raise InterventionValidationError(f"unknown generation phase {phase!r}")
         self._generated_calls += 1
+        self._record_sequence_length(phase, states.shape)
         if float(self.spec.coefficient) == 0.0:
             return states.copy()
         direction = self.spec.direction.vector.astype(states.dtype, copy=False)
         self._modified_generated_calls += 1
-        return states + float(self.spec.coefficient) * direction
+        modified = states + float(self.spec.coefficient) * direction
+        self._record_delta_l2(modified - states)
+        return modified
+
+    def apply_torch(
+        self,
+        hidden_states: Any,
+        *,
+        layer: int,
+        phase: Literal["prompt", "generated"],
+        turn_index: int,
+        token_index: int,
+    ) -> Any:
+        """Apply the same contract directly to a torch tensor.
+
+        The Qwen generation path must not round-trip every hidden state through
+        NumPy and CPU memory.  This method intentionally keeps torch optional
+        from the generic package's point of view: it relies only on the tensor
+        exposing ``shape``, ``new_tensor`` and addition, which are supplied by
+        PyTorch tensors at runtime.
+        """
+
+        del token_index
+        shape = getattr(hidden_states, "shape", None)
+        if shape is None or len(shape) == 0 or int(shape[-1]) != self.runtime.hidden_dim:
+            raise InterventionValidationError(
+                "hidden state last dimension must be "
+                f"{self.runtime.hidden_dim}, got {shape}"
+            )
+        if layer != self.spec.layer:
+            raise InterventionValidationError(
+                f"hook received layer {layer}, expected intervention layer {self.spec.layer}"
+            )
+        if turn_index != self.spec.turn_index:
+            raise InterventionValidationError(
+                f"hook received turn_index {turn_index}, expected {self.spec.turn_index}"
+            )
+        if phase == PROMPT_PHASE:
+            self._prompt_calls += 1
+            self._record_sequence_length(phase, shape)
+            return hidden_states
+        if phase != GENERATED_PHASE:
+            raise InterventionValidationError(f"unknown generation phase {phase!r}")
+        self._generated_calls += 1
+        self._record_sequence_length(phase, shape)
+        if float(self.spec.coefficient) == 0.0:
+            return hidden_states
+        direction = hidden_states.new_tensor(self.spec.direction.vector)
+        self._modified_generated_calls += 1
+        modified = hidden_states + float(self.spec.coefficient) * direction
+        self._record_delta_l2(modified - hidden_states)
+        return modified
 
 
 @dataclass(frozen=True)
@@ -433,6 +521,10 @@ class InterventionArtifact:
                     "prompt_calls": self.trace.prompt_calls,
                     "generated_calls": self.trace.generated_calls,
                     "modified_generated_calls": self.trace.modified_generated_calls,
+                    "prompt_sequence_lengths": list(self.trace.prompt_sequence_lengths),
+                    "generated_sequence_lengths": list(self.trace.generated_sequence_lengths),
+                    "generated_delta_l2": self.trace.generated_delta_l2,
+                    "intervention_delta_l2": self.trace.intervention_delta_l2,
                 },
             }
         )
@@ -467,6 +559,85 @@ def write_intervention_artifact(
     payload["artifact_digest"] = artifact.artifact_digest
     output.write_text(json.dumps(payload, indent=2, ensure_ascii=True) + "\n", encoding="utf-8")
     return output
+
+
+def write_direction_artifact(
+    artifact: DirectionArtifact,
+    path: str | Path,
+    *,
+    overwrite: bool = False,
+) -> Path:
+    """Write a direction vector and its validation metadata as one artifact.
+
+    The vector is stored in a compressed NumPy container alongside the JSON
+    metadata.  Keeping them together prevents a direction from being applied
+    without its model revision, layer, serving path, and provenance.
+    """
+
+    output = Path(path)
+    if output.suffix != ".npz":
+        raise ValueError("direction artifacts must use the .npz suffix")
+    if output.exists() and not overwrite:
+        raise FileExistsError(f"direction artifact already exists: {output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    metadata = json.dumps(artifact.to_mapping(), sort_keys=True, ensure_ascii=True)
+    np.savez_compressed(output, vector=artifact.vector, metadata_json=np.asarray(metadata))
+    return output
+
+
+def load_direction_artifact(path: str | Path) -> DirectionArtifact:
+    """Load and digest-check a serialized direction artifact."""
+
+    input_path = Path(path)
+    if input_path.suffix != ".npz":
+        raise ValueError("direction artifacts must use the .npz suffix")
+    with np.load(input_path, allow_pickle=False) as payload:
+        if "vector" not in payload or "metadata_json" not in payload:
+            raise InterventionValidationError(
+                f"direction artifact {input_path} must contain vector and metadata_json"
+            )
+        vector = np.asarray(payload["vector"], dtype=np.float32)
+        metadata_value = payload["metadata_json"]
+        if metadata_value.ndim != 0:
+            raise InterventionValidationError("direction artifact metadata_json must be scalar")
+        try:
+            metadata = json.loads(str(metadata_value.item()))
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise InterventionValidationError(
+                f"direction artifact {input_path} has invalid metadata_json"
+            ) from exc
+    if not isinstance(metadata, Mapping):
+        raise InterventionValidationError("direction artifact metadata must be an object")
+    required = (
+        "model_id",
+        "model_revision",
+        "layer",
+        "sign_convention",
+        "vector_provenance",
+        "serving_settings",
+    )
+    missing = [key for key in required if key not in metadata]
+    if missing:
+        raise InterventionValidationError(
+            f"direction artifact metadata is missing required fields: {missing}"
+        )
+    artifact = DirectionArtifact(
+        vector=vector,
+        model_id=metadata["model_id"],
+        model_revision=metadata["model_revision"],
+        layer=metadata["layer"],
+        sign_convention=metadata["sign_convention"],
+        vector_provenance=metadata["vector_provenance"],
+        serving_settings=metadata["serving_settings"],
+        direction_id=metadata.get("direction_id", "direction"),
+        schema_version=metadata.get("schema_version", DIRECTION_SCHEMA_VERSION),
+    )
+    expected_digest = metadata.get("direction_digest")
+    if expected_digest != artifact.direction_digest:
+        raise InterventionValidationError(
+            "direction artifact digest does not match its vector and metadata"
+        )
+    return artifact
 
 
 def make_random_direction(
@@ -676,4 +847,6 @@ __all__ = [
     "make_wrong_layer_direction",
     "run_hooked_generation",
     "write_intervention_artifact",
+    "write_direction_artifact",
+    "load_direction_artifact",
 ]

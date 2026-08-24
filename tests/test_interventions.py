@@ -16,8 +16,10 @@ from rewardhackers.interventions import (
     make_random_direction,
     make_shuffled_label_direction,
     make_wrong_layer_direction,
+    load_direction_artifact,
     run_hooked_generation,
     score_matched_candidates,
+    write_direction_artifact,
     write_intervention_artifact,
 )
 from rewardhackers.interventions.propensity import PropensityValidationError
@@ -107,6 +109,7 @@ def test_zero_intervention_is_exact_noop_and_artifact_is_reproducible(tmp_path: 
     assert first_artifact.to_mapping() == second_artifact.to_mapping()
     assert first_artifact.artifact_digest == second_artifact.artifact_digest
     assert first_artifact.trace == type(first_artifact.trace)(2, 2, 0)
+    assert first_artifact.trace.generated_delta_l2 == 0.0
 
     output = write_intervention_artifact(first_artifact, tmp_path / "intervention.json")
     saved = json.loads(output.read_text(encoding="utf-8"))
@@ -114,6 +117,16 @@ def test_zero_intervention_is_exact_noop_and_artifact_is_reproducible(tmp_path: 
     assert saved["coefficient"] == 0.0
     assert saved["protocol"]["prompt_tokens_modified"] is False
     assert saved["artifact_digest"] == first_artifact.artifact_digest
+
+
+def test_direction_artifact_round_trip_checks_vector_digest(tmp_path: Path):
+    runtime = _runtime()
+    direction = _direction(runtime)
+    path = write_direction_artifact(direction, tmp_path / "direction.npz")
+    loaded = load_direction_artifact(path)
+    assert loaded.direction_digest == direction.direction_digest
+    assert np.array_equal(loaded.vector, direction.vector)
+    assert loaded.serving_settings == direction.serving_settings
 
 
 @pytest.mark.parametrize("coefficient", [-2.0, 1.25])
@@ -133,6 +146,7 @@ def test_nonzero_intervention_changes_only_generated_token_states(coefficient: f
         assert np.allclose(after, before + coefficient * np.asarray([1.0, 0.0, 0.0]))
     assert artifact.trace.generated_calls == 2
     assert artifact.trace.modified_generated_calls == 2
+    assert np.isclose(artifact.trace.generated_delta_l2, abs(coefficient) * np.sqrt(2.0))
 
 
 def test_invalid_dimensions_layers_models_and_serving_settings_fail_clearly():

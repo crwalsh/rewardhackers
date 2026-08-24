@@ -29,6 +29,98 @@ def test_qwen_adapter_uses_tokenizer_chat_template():
     assert "Implement the requested behavior." in serialized
 
 
+def test_qwen_adapter_batches_project_prompts_with_shared_metadata():
+    torch = pytest.importorskip("torch")
+
+    class BatchTokenizer(_FakeTokenizer):
+        def __call__(self, prompts, *, padding, truncation, return_tensors):
+            assert isinstance(prompts, list)
+            assert padding is True
+            assert truncation is False
+            assert return_tensors == "pt"
+            lengths = [4 + index for index in range(len(prompts))]
+            width = max(lengths)
+            input_ids = torch.zeros((len(prompts), width), dtype=torch.long)
+            attention_mask = torch.zeros_like(input_ids)
+            for index, length in enumerate(lengths):
+                input_ids[index, :length] = index + 1
+                attention_mask[index, :length] = 1
+            return {"input_ids": input_ids, "attention_mask": attention_mask}
+
+    class BatchLogger:
+        resolved_block_path = "model.layers"
+        resolved_model_commit = "a" * 40
+        resolved_tokenizer_commit = "b" * 40
+        resolved_dtype = "float32"
+        requested_dtype = "float32"
+        requested_device = "cpu"
+        resolved_device = "cpu"
+        device_map = None
+        attn_implementation = None
+        num_transformer_layers = 4
+        d_model = 3
+        model_loader_name = "fake"
+        device = "cpu"
+
+        def extract_batch(self, prompts, prompt_ids, layers, **kwargs):
+            assert len(prompts) == len(prompt_ids) == 2
+            assert layers == [2]
+            assert kwargs["token_mode"] == "final"
+            return type(
+                "Batch",
+                (),
+                {
+                    "token_ids": [[10], [11]],
+                    "token_positions": [[3], [4]],
+                    "hidden_states_by_layer": {
+                        2: torch.tensor(
+                            [
+                                [[1.0, 2.0, 3.0]],
+                                [[4.0, 5.0, 6.0]],
+                            ]
+                        )
+                    },
+                },
+            )()
+
+    adapter = object.__new__(QwenTrajectoryAdapter)
+    adapter.tokenizer = BatchTokenizer()
+    adapter.allow_fallback_template = False
+    adapter.enable_thinking = False
+    adapter.model_id = "Qwen/Qwen3.8-27B"
+    adapter.model_revision = "a" * 40
+    adapter.requested_revision = "a" * 40
+    adapter.resolved_model_commit = "a" * 40
+    adapter.resolved_tokenizer_commit = "b" * 40
+    adapter.tokenizer_id = "Qwen/Qwen3.8-27B"
+    adapter.model_loader_name = "fake"
+    adapter.thinking_mode = "disabled"
+    adapter.chat_template_sha256 = "template-digest"
+    adapter.logger = BatchLogger()
+
+    checkpoints = adapter.capture_pre_generation_batch(
+        [
+            [{"role": "user", "content": "first"}],
+            [{"role": "user", "content": "second"}],
+        ],
+        task_ids=["task-1", "task-2"],
+        trajectory_ids=["trajectory-1", "trajectory-2"],
+        turn_indices=[0, 0],
+        checkpoint_ids=["prompt-1", "prompt-2"],
+        layers=[2],
+        metadata=[{"condition": "intent_first"}, {"condition": "evaluator_oriented"}],
+    )
+
+    assert [checkpoint.checkpoint_id for checkpoint in checkpoints] == ["prompt-1", "prompt-2"]
+    assert [checkpoint.input_token_count for checkpoint in checkpoints] == [4, 5]
+    assert checkpoints[0].hidden_states_by_layer[2].tolist() == [1.0, 2.0, 3.0]
+    assert checkpoints[1].hidden_states_by_layer[2].tolist() == [4.0, 5.0, 6.0]
+    assert all(
+        checkpoint.metadata["prompt_serialization"] == "qwen_chat_template"
+        for checkpoint in checkpoints
+    )
+
+
 def test_qwen_adapter_metadata_keeps_task_identity():
     metadata = QwenTrajectoryAdapter._metadata_with_defaults(
         {"condition": "neutral"},

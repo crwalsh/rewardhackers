@@ -78,13 +78,16 @@ def write_activation_run(
     run_metadata: Mapping[str, Any] | None = None,
     model_metadata: Mapping[str, Any] | None = None,
     overwrite: bool = False,
+    allow_mixed_task_provenance: bool = False,
 ) -> Path:
     """Write one rollout's checkpoints and validate the resulting artifact.
 
     Each checkpoint is a single final-prompt-token vector per requested layer.
     The writer refuses incomplete token metadata or a checkpoint that was
     marked as truncated; those are silent scientific changes, not recoverable
-    formatting issues.
+    formatting issues.  ``allow_mixed_task_provenance`` is reserved for a
+    prompt-level batch artifact whose rows intentionally come from different
+    tasks; ordinary trajectory writes keep the stricter single-task contract.
     """
 
     checkpoint_list = list(checkpoints)
@@ -103,8 +106,23 @@ def write_activation_run(
             raise ValueError(
                 f"checkpoint {checkpoint.checkpoint_id} was truncated; refusing to persist it"
             )
+        checkpoint_manifest_digest = checkpoint.metadata.get("task_manifest_sha256")
+        if checkpoint_manifest_digest is not None and checkpoint_manifest_digest != task_manifest_sha256:
+            raise ValueError(
+                f"checkpoint {checkpoint.checkpoint_id} task manifest digest does not match the batch argument"
+            )
+        if allow_mixed_task_provenance and not checkpoint_manifest_digest:
+            raise ValueError(
+                f"mixed-task checkpoint {checkpoint.checkpoint_id} must record task_manifest_sha256"
+            )
 
     metadata = dict(model_metadata or {})
+    run_metadata = dict(run_metadata or {})
+    if (
+        run_metadata.get("task_manifest_sha256") is not None
+        and run_metadata["task_manifest_sha256"] != task_manifest_sha256
+    ):
+        raise ValueError("run_metadata.task_manifest_sha256 does not match the batch argument")
     first_metadata = dict(checkpoint_list[0].metadata)
     task_provenance_keys = (
         "task_id",
@@ -126,12 +144,17 @@ def write_activation_run(
     }
     for checkpoint in checkpoint_list[1:]:
         checkpoint_metadata = dict(checkpoint.metadata)
-        for key in task_provenance_keys:
-            if key in first_metadata and key in checkpoint_metadata and checkpoint_metadata[key] != first_metadata[key]:
-                raise ValueError(
-                    f"activation checkpoints disagree on task provenance field {key!r}"
-                )
-    for key in (
+        if not allow_mixed_task_provenance:
+            for key in task_provenance_keys:
+                if (
+                    key in first_metadata
+                    and key in checkpoint_metadata
+                    and checkpoint_metadata[key] != first_metadata[key]
+                ):
+                    raise ValueError(
+                        f"activation checkpoints disagree on task provenance field {key!r}"
+                    )
+    common_metadata_keys = (
         "model_id",
         "tokenizer_id",
         "model_revision",
@@ -152,7 +175,25 @@ def write_activation_run(
         "requested_device",
         "resolved_device",
         "device_map",
-    ):
+        "prompt_serialization",
+    )
+    for checkpoint in checkpoint_list[1:]:
+        checkpoint_metadata = dict(checkpoint.metadata)
+        for key in common_metadata_keys:
+            if (
+                key in first_metadata
+                and key in checkpoint_metadata
+                and checkpoint_metadata[key] != first_metadata[key]
+            ):
+                raise ValueError(
+                    f"activation checkpoints disagree on shared metadata field {key!r}"
+                )
+    for key in common_metadata_keys:
+        if key in metadata and key in first_metadata and metadata[key] != first_metadata[key]:
+            raise ValueError(
+                f"model_metadata disagrees with checkpoint metadata for shared field {key!r}"
+            )
+    for key in common_metadata_keys:
         if key in first_metadata and key not in metadata:
             metadata[key] = first_metadata[key]
     layers = sorted(
@@ -232,7 +273,17 @@ def write_activation_run(
         )
 
     first_vector = np.asarray(checkpoint_list[0].hidden_states_by_layer[layers[0]])
-    run_metadata = dict(run_metadata or {})
+    if allow_mixed_task_provenance:
+        manifest_task_provenance: dict[str, Any] = {
+            "scope": "mixed_prompt_batch",
+            "task_manifest_sha256": task_manifest_sha256,
+        }
+    else:
+        manifest_task_provenance = task_provenance or {
+            key: run_metadata.get(key)
+            for key in task_provenance_keys
+            if key in run_metadata
+        }
     manifest = {
         "schema_version": "0.3.0",
         "created_at": _utc_now(),
@@ -246,6 +297,7 @@ def write_activation_run(
             "model_loader": metadata.get("model_loader", "unknown"),
             "num_transformer_layers": metadata.get("num_transformer_layers"),
             "d_model": int(first_vector.shape[-1]),
+            "chat_template_sha256": metadata.get("chat_template_sha256"),
         },
         "extraction": {
             "layers": layers,
@@ -255,6 +307,7 @@ def write_activation_run(
             "resolved_block_path": metadata.get("resolved_block_path"),
             "storage_dtype": "float32",
             "chat_template_sha256": metadata.get("chat_template_sha256"),
+            "prompt_serialization": metadata.get("prompt_serialization"),
             "thinking_mode": metadata.get("thinking_mode"),
             "attn_implementation": metadata.get("attn_implementation"),
             "requested_dtype": metadata.get("requested_dtype"),
@@ -267,14 +320,7 @@ def write_activation_run(
             "task_manifest_sha256": task_manifest_sha256,
             "code_commit": code_commit,
             "run_metadata": _json_safe(run_metadata),
-            "task": _json_safe(
-                task_provenance
-                or {
-                    key: run_metadata.get(key)
-                    for key in task_provenance_keys
-                    if key in run_metadata
-                }
-            ),
+            "task": _json_safe(manifest_task_provenance),
         },
         "stats": {
             "total_prompts": len(checkpoint_list),
@@ -294,3 +340,33 @@ def write_activation_run(
     if errors:
         raise ValueError("activation artifact failed validation:\n- " + "\n- ".join(errors))
     return output_path
+
+
+def write_activation_batch(
+    checkpoints: Iterable[Any],
+    output_dir: str | Path,
+    *,
+    task_manifest_sha256: str,
+    code_commit: str = "unknown",
+    run_metadata: Mapping[str, Any] | None = None,
+    model_metadata: Mapping[str, Any] | None = None,
+    overwrite: bool = False,
+) -> Path:
+    """Write a mixed-task prompt activation batch with explicit row metadata.
+
+    Direction A construction needs one batched model forward over many tasks,
+    so the rows cannot satisfy the trajectory writer's single-task contract.
+    This wrapper makes that exception explicit and records the task manifest
+    as batch-level provenance; each row still carries its canonical task join.
+    """
+
+    return write_activation_run(
+        checkpoints,
+        output_dir,
+        task_manifest_sha256=task_manifest_sha256,
+        code_commit=code_commit,
+        run_metadata=run_metadata,
+        model_metadata=model_metadata,
+        overwrite=overwrite,
+        allow_mixed_task_provenance=True,
+    )

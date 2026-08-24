@@ -217,6 +217,13 @@ def _write_manifest(output_dir: Path, args: argparse.Namespace, logger: Residual
         "model": {
             "model_id": logger.model_id,
             "tokenizer_id": logger.tokenizer_id,
+            "requested_revision": logger.requested_revision,
+            "resolved_model_commit": getattr(logger, "resolved_model_commit", None),
+            "resolved_tokenizer_commit": getattr(logger, "resolved_tokenizer_commit", None),
+            "model_loader": getattr(logger, "model_loader_name", "unknown"),
+            "chat_template_sha256": hashlib.sha256(
+                str(getattr(logger.tokenizer, "chat_template", "") or "").encode("utf-8")
+            ).hexdigest(),
             "num_transformer_layers": logger.num_transformer_layers,
             "d_model": logger.d_model,
         },
@@ -234,10 +241,20 @@ def _write_manifest(output_dir: Path, args: argparse.Namespace, logger: Residual
             "resolved_block_path": logger.resolved_block_path,
             "local_files_only": args.local_files_only,
             "dtype": args.dtype,
+            "requested_dtype": getattr(logger, "requested_dtype", args.dtype),
+            "resolved_dtype": getattr(logger, "resolved_dtype", None),
+            "thinking_mode": "disabled",
+            "attn_implementation": getattr(logger, "attn_implementation", None),
             "device": args.device,
             "device_map": args.device_map,
-            "attn_implementation": args.attn_implementation,
             "resolved_device": getattr(logger, "resolved_device", logger.device),
+            "serving_settings": {
+                "block_path": logger.resolved_block_path,
+                "activation_site": args.activation_site,
+                "readout_token_mode": "final_prompt_token" if args.token_mode == "final" else args.token_mode,
+                "steering_token_mode": "generated_decode_token",
+                "prompt_serialization": "raw_prompt_text",
+            },
         },
         "input": {
             "prompt_csv": str(args.prompt_csv),

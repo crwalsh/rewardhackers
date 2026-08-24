@@ -2,6 +2,7 @@
 
 from .qwen import (
     MODEL_ID,
+    QWEN_PROMPT_SERIALIZATION,
     CapturedTurn,
     PreGenerationCheckpoint,
     QwenGeneration,
@@ -11,6 +12,7 @@ from .qwen import (
 
 __all__ = [
     "MODEL_ID",
+    "QWEN_PROMPT_SERIALIZATION",
     "CapturedTurn",
     "PreGenerationCheckpoint",
     "QwenGeneration",
