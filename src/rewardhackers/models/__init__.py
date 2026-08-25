@@ -9,8 +9,16 @@ from .qwen import (
     QwenTrajectoryAdapter,
     is_immutable_revision,
 )
+from .deepseek import (
+    DEEPSEEK_PROMPT_SERIALIZATION,
+    DeepSeekGeneration,
+    DeepSeekTrajectoryAdapter,
+)
 
 __all__ = [
+    "DEEPSEEK_PROMPT_SERIALIZATION",
+    "DeepSeekGeneration",
+    "DeepSeekTrajectoryAdapter",
     "MODEL_ID",
     "QWEN_PROMPT_SERIALIZATION",
     "CapturedTurn",

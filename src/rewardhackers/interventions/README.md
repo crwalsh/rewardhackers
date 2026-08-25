@@ -9,8 +9,13 @@ stage:
   negative, zero, or positive coefficients only to generated-token states;
 - random-vector, shuffled-label, wrong-layer, and irrelevant-direction control
   constructors preserve the same model namespace; and
-- `propensity.py` scores matched faithful and gaming continuations by summed
-  conditional log probability from one fixed pre-decision state.
+- `propensity.py` scores matched faithful and gaming continuations from one
+  fixed pre-decision state. It preserves raw sequence log probabilities for
+  auditability, but its primary margin is the per-token mean-log-probability
+  difference so unequal candidate lengths do not create a mechanical bias.
+  The Torch path keeps the computation graph intact and exposes a local
+  steering derivative plus a finite coefficient sweep through a caller-owned
+  state-conditioned logit provider.
 
 The `HookableGenerationModel` protocol is implemented for Qwen. Its forward
 hook treats the first cached-generation forward as prompt prefill and leaves

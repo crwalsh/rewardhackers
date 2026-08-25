@@ -1,4 +1,23 @@
-"""Offline analysis contracts for Gates B/C and the A/B comparison."""
+"""Offline analysis contracts for Gates B/C, Direction B, and the A/B comparison."""
+
+from .direction_b import (
+    DirectionBAnalysisError,
+    DirectionBAnalysisResult,
+    DirectionBConfig,
+    DirectionBPropensityAnalysisResult,
+    DirectionBPropensityConfig,
+    analyze_direction_b,
+    analyze_direction_b_propensity,
+    digest_direction_b_records,
+    digest_direction_b_propensity_records,
+    load_direction_b_records,
+    load_direction_b_records_from_run,
+    load_direction_b_propensity_records,
+    synthetic_direction_b_records,
+    synthetic_direction_b_propensity_records,
+    write_direction_b_report,
+    write_direction_b_propensity_report,
+)
 
 from .four_cell import (
     CELL_DEFINITIONS,
@@ -29,6 +48,11 @@ from .gate_c import (
 
 __all__ = [
     "CELL_DEFINITIONS",
+    "DirectionBAnalysisError",
+    "DirectionBAnalysisResult",
+    "DirectionBConfig",
+    "DirectionBPropensityAnalysisResult",
+    "DirectionBPropensityConfig",
     "FourCellAnalysisError",
     "GateBAnalysisError",
     "GateBConfig",
@@ -36,16 +60,27 @@ __all__ = [
     "GateCPowerError",
     "aggregate_four_cell",
     "analyze_gate_b",
+    "analyze_direction_b",
+    "analyze_direction_b_propensity",
     "digest_pilot",
+    "digest_direction_b_records",
+    "digest_direction_b_propensity_records",
     "digest_records",
     "estimate_gate_c_power",
     "load_gate_b_records",
     "load_gate_c_records",
+    "load_direction_b_records",
+    "load_direction_b_records_from_run",
+    "load_direction_b_propensity_records",
+    "synthetic_direction_b_records",
+    "synthetic_direction_b_propensity_records",
     "synthetic_four_cell_records",
     "synthetic_gate_b_records",
     "synthetic_gate_c_records",
     "validate_four_cell_report",
     "write_four_cell_report",
+    "write_direction_b_report",
+    "write_direction_b_propensity_report",
     "write_gate_b_report",
     "write_gate_c_report",
 ]

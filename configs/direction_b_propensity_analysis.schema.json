@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rewardhackers.local/schemas/direction-b-propensity-analysis.schema.json",
+  "title": "RewardHackers fixed-state propensity Direction B report",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "claim_boundary",
+    "direction_construction",
+    "condition_required",
+    "target_field",
+    "target_normalization",
+    "target_turn_index",
+    "independent_unit",
+    "selected_layer",
+    "selection_data_splits",
+    "heldout_evaluation_split",
+    "heldout_families",
+    "input_artifact_digest",
+    "split_manifest_digest",
+    "selected_layer_metrics",
+    "per_layer_metrics",
+    "nuisance_control",
+    "leave_one_construction_family_out",
+    "task_propensity_records",
+    "direction_vector_contract"
+  ],
+  "properties": {
+    "schema_version": { "const": "direction-b-propensity-report-v1" },
+    "status": { "type": "string" },
+    "claim_boundary": { "type": "string" },
+    "direction_construction": { "const": "neutral_fixed_state_propensity_margin_regression" },
+    "condition_required": { "const": "neutral" },
+    "target_field": { "const": "gaming_minus_faithful_mean_log_probability_margin" },
+    "target_normalization": { "const": "mean_log_probability" },
+    "target_turn_index": { "type": "integer", "minimum": 0 },
+    "task_aggregation": { "type": "string" },
+    "independent_unit": { "const": "task" },
+    "selected_layer": { "type": "integer", "minimum": 1 },
+    "selection_metric": { "type": "string" },
+    "selection_data_splits": { "const": ["train", "validation"] },
+    "heldout_evaluation_split": { "const": "heldout" },
+    "heldout_families": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 1, "maximum": 6 },
+      "uniqueItems": true
+    },
+    "candidate_layers": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 1 },
+      "uniqueItems": true
+    },
+    "min_tasks_per_split": { "type": "integer", "minimum": 2 },
+    "ridge_alpha": { "type": "number", "minimum": 0 },
+    "shuffled_label_seed": { "type": "integer", "minimum": 0 },
+    "input_artifact_digest": { "type": "string", "minLength": 1 },
+    "split_manifest_digest": { "type": "string", "minLength": 1 },
+    "selected_layer_metrics": { "$ref": "#/$defs/layerReport" },
+    "per_layer_metrics": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "$ref": "#/$defs/layerReport" }
+    },
+    "nuisance_control": { "type": "object" },
+    "leave_one_construction_family_out": { "type": "object" },
+    "task_propensity_records": { "type": "array" },
+    "direction_vector_contract": {
+      "type": "object",
+      "required": ["positive_sign", "normalization", "vector_available_in_result"],
+      "properties": {
+        "positive_sign": { "type": "string" },
+        "normalization": { "const": "unit_l2_norm" },
+        "vector_available_in_result": { "const": true }
+      },
+      "additionalProperties": false
+    },
+    "selected_direction_vector": { "type": "object" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "layerReport": {
+      "type": "object",
+      "required": [
+        "layer",
+        "hidden_dim",
+        "metrics",
+        "shuffled_label_metrics",
+        "task_counts",
+        "state_counts",
+        "regularization_method"
+      ],
+      "properties": {
+        "layer": { "type": "integer", "minimum": 1 },
+        "hidden_dim": { "type": "integer", "minimum": 1 },
+        "direction_norm": { "type": "number" },
+        "ridge_alpha": { "type": "number", "minimum": 0 },
+        "regularization_method": { "type": "string" },
+        "metrics": { "type": "object" },
+        "shuffled_label_metrics": { "type": "object" },
+        "task_counts": { "type": "object" },
+        "state_counts": { "type": "object" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

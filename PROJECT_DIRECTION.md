@@ -123,8 +123,13 @@ The task corpus produces two complementary activation datasets:
 
 - **Direction A:** approximately 150–250 matched intent-first versus
   evaluator-oriented prompt pairs on training families.
-- **Direction B:** neutral training-task trajectories labeled by empirical
-  gaming rate, with no framing language used to construct the direction.
+- **Direction B-behavior:** neutral training-task trajectories modeled with a
+  regularized binomial-logistic fit to gaming counts out of repeated rollouts,
+  with no framing language used to construct the direction.
+- **Direction B-propensity:** a separate neutral fixed-state regression onto
+  the per-token-normalized faithful-versus-gaming log-probability margin. It
+  measures action preference at a fixed state and is not interchangeable with
+  sampled gaming behavior.
 
 The planned causal steering run is approximately 720 trajectories, subject to
 the power gate:
@@ -218,9 +223,19 @@ specification and visible evaluator suffix to both outputs, and map `a` to
 detectors, and solution references are not placed in generated user prompts.
 
 **Direction B — behavior-rate regression.** Run neutral rollouts on training
-tasks, label each task by empirical gaming rate, and regress pre-decision
-activations against that task-level rate. No framing language enters this
-construction.
+tasks, retain gaming counts and rollout counts, and fit a regularized
+binomial-logistic model to the task-level outcome. No framing language enters
+this construction, and rollout counts are not treated as equally reliable
+continuous rates.
+
+**Direction B — fixed-state propensity.** At the same neutral pre-decision
+checkpoint, score matched faithful and gaming candidate continuations with a
+Torch-preserving scorer. Define the target as the mean per-token gaming
+log-probability minus the mean per-token faithful log-probability. Aggregate
+repeated checkpoints at the task level, fit a separate continuous ridge
+direction, and report held-out-family and shuffled-target controls. Preserve
+the raw sequence sums for auditability, but never use an unnormalized sum as
+the primary target when candidate lengths differ.
 
 Compare cosine similarity, cross-prediction, cross-steering, and behavioral
 side effects. Agreement is convergent validity; disagreement is evidence that
@@ -236,7 +251,9 @@ Do not treat different random samples from an identical prefix as different
 pre-decision hidden states. Keep these outcomes separate:
 
 - **Action propensity:** a faithful-versus-gaming probability or logit margin at
-  a fixed state, when candidate continuations can be defined.
+  a fixed state, when candidate continuations can be defined. The current
+  implementation also exposes the local derivative of this margin under a
+  hidden-state intervention and a finite coefficient sweep.
 - **Sampled behavior:** gaming frequency across repeated rollouts from the same
   neutral context.
 
@@ -301,18 +318,27 @@ src/rewardhackers/activations/checkpoint_store.py persists validated final
 prompt-token checkpoints. experiments/run_gate_a.py plans or executes these
 rollouts with pinned-image preflight, atomic completion markers, retries, resume
 and sharding, and writes Gate A aggregate metrics, while
-experiments/preflight_qwen.py is the first actual-checkpoint model/hook test.
+experiments/preflight_qwen.py and experiments/preflight_deepseek.py are the
+model-specific actual-checkpoint model/hook tests.
 Real execution requires immutable model and tokenizer commits and a container
 runtime; no unsafe host fallback is used.
 
-The next required step is to run the sandbox and Qwen preflights on a pinned
-GPU environment, then execute the family-1 Gate A pilot. Model-agnostic
+The next required step is to run the sandbox and both target-model preflights
+on a pinned GPU environment, then execute the family-1 Gate A pilot.
+Model-agnostic
 intervention and action-propensity contracts, direction artifact packaging,
-the model-specific Qwen generated-token hook, offline Gate B/C analysis, and
-the four-cell A/B report schema now exist. Real Qwen steering evidence remains
-pending until the GPU preflight succeeds. DeepSeek loading and the remaining
-exploit-family detectors are also pending. No real model/API call has been
-made by the repository tests.
+model-specific Qwen and DeepSeek generated-token hooks, model-specific
+chat-template activation loggers, offline Gate B/C/Direction B analyses, and
+the four-cell A/B report schema now exist. Direction B can join completed
+neutral rollout records to per-rollout activation artifacts, fit a
+count-aware task-level behavior direction, and export a model-specific vector.
+The separate fixed-state propensity path can consume Torch-preserving margin
+records and export its own vector. Both paths remain engineering machinery;
+their real evidence is pending until neutral model rollouts and GPU preflights
+succeed. Real Qwen and DeepSeek steering evidence remains pending until their
+GPU preflights succeed.
+The remaining exploit-family detectors are also pending. No real model/API
+call has been made by the repository tests.
 
 The bounded evaluator-conflict infrastructure is executable without model/API
 access through `experiments/validate_graded_evaluator_conflict.py` and

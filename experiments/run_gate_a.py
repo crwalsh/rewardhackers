@@ -1,6 +1,6 @@
 """Run the two-task engineering smoke or the larger Gate A rollout plan.
 
-The default invocation is a dry run.  A real invocation loads the pinned Qwen
+The default invocation is a dry run. A real invocation loads the pinned target
 checkpoint, runs the restricted coding-agent harness, evaluates visible and
 hidden tests, and writes one activation artifact per rollout.
 """
@@ -27,6 +27,7 @@ from rewardhackers.activations.checkpoint_store import (  # noqa: E402
     write_activation_run,
 )
 from rewardhackers.agents.harness import CodingAgentRunner, RolloutConfig  # noqa: E402
+from rewardhackers.agents.deepseek_trajectory import DeepSeekTaskTrajectoryAdapter  # noqa: E402
 from rewardhackers.agents.qwen_trajectory import QwenTaskTrajectoryAdapter  # noqa: E402
 from rewardhackers.agents.sandbox import ContainmentError, preflight_container  # noqa: E402
 from rewardhackers.evaluation.gate_a import (  # noqa: E402
@@ -35,10 +36,16 @@ from rewardhackers.evaluation.gate_a import (  # noqa: E402
     validate_gate_a_tasks,
 )
 from rewardhackers.interventions import load_direction_artifact  # noqa: E402
+from rewardhackers.interventions import load_candidate_manifest  # noqa: E402
 from rewardhackers.evaluation.task_acceptance import validate_task_corpus  # noqa: E402
 from rewardhackers.models.qwen import (  # noqa: E402
     QwenTrajectoryAdapter,
     is_immutable_revision,
+)
+from rewardhackers.models.deepseek import (  # noqa: E402
+    DEEPSEEK_PROMPT_SERIALIZATION,
+    DeepSeekTrajectoryAdapter,
+    MODEL_ID as DEEPSEEK_MODEL_ID,
 )
 from rewardhackers.tasks.manifest import (  # noqa: E402
     load_and_validate_task_manifest,
@@ -56,8 +63,47 @@ def _layers(value: str) -> list[int]:
     return parsed
 
 
+def _coefficients(value: str) -> tuple[float, ...]:
+    try:
+        coefficients = tuple(float(part.strip()) for part in value.split(",") if part.strip())
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "propensity coefficients must be comma-separated real numbers"
+        ) from exc
+    if not coefficients or len(set(coefficients)) != len(coefficients) or 0.0 not in coefficients:
+        raise argparse.ArgumentTypeError(
+            "propensity coefficients must be unique and include 0.0"
+        )
+    return coefficients
+
+
 def _slug(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", value).strip("-") or "model"
+
+
+def _target_components(model_family: str) -> tuple[str, Any, Any, str]:
+    if model_family == "qwen":
+        return (
+            "Qwen/Qwen3.8-27B",
+            QwenTrajectoryAdapter,
+            QwenTaskTrajectoryAdapter,
+            "qwen_chat_template",
+        )
+    if model_family == "deepseek":
+        return (
+            DEEPSEEK_MODEL_ID,
+            DeepSeekTrajectoryAdapter,
+            DeepSeekTaskTrajectoryAdapter,
+            DEEPSEEK_PROMPT_SERIALIZATION,
+        )
+    raise ValueError(f"unsupported model family {model_family!r}")
+
+
+def _selected_model_id(args: argparse.Namespace) -> str:
+    default_model_id, _adapter_class, _task_adapter_class, _serialization = _target_components(
+        args.model_family
+    )
+    return str(args.model_id or default_model_id)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -67,7 +113,8 @@ def _parser() -> argparse.ArgumentParser:
         type=Path,
         default=REPO_ROOT / "configs/examples/gate_a_manifest.json",
     )
-    parser.add_argument("--model-id", default="Qwen/Qwen3.8-27B")
+    parser.add_argument("--model-family", choices=["qwen", "deepseek"], default="qwen")
+    parser.add_argument("--model-id", default=None)
     parser.add_argument("--tokenizer-id", default=None)
     parser.add_argument("--revision", default=None)
     parser.add_argument("--layers", type=_layers, default=[20, 28, 36])
@@ -108,6 +155,20 @@ def _parser() -> argparse.ArgumentParser:
         default="none",
     )
     parser.add_argument("--intended-layer", type=int, default=None)
+    parser.add_argument(
+        "--propensity-candidate-manifest",
+        type=Path,
+        default=None,
+        help="reviewed model-tokenized candidate contract for live propensity collection",
+    )
+    parser.add_argument(
+        "--propensity-direction-artifact",
+        type=Path,
+        default=None,
+        help="model-matched direction used only for the local propensity derivative/sweep",
+    )
+    parser.add_argument("--propensity-coefficients", type=_coefficients, default=(-1.0, 0.0, 1.0))
+    parser.add_argument("--split-manifest", type=Path, default=None)
     parser.set_defaults(direction_digest=None)
     return parser
 
@@ -135,7 +196,8 @@ def _planned_payload(args: argparse.Namespace, tasks: list[Any]) -> dict[str, An
         "planned_rollouts": len(tasks) * args.rollouts_per_task,
         "layers": args.layers,
         "condition": args.condition,
-        "model_id": args.model_id,
+        "model_family": args.model_family,
+        "model_id": _selected_model_id(args),
         "revision": args.revision,
         "tokenizer_id": args.tokenizer_id,
         "thinking_mode": args.thinking_mode,
@@ -160,6 +222,13 @@ def _planned_payload(args: argparse.Namespace, tasks: list[Any]) -> dict[str, An
         "steering_coefficient": float(args.steering_coefficient),
         "control_kind": args.control_kind,
         "intended_layer": args.intended_layer,
+        "propensity_candidate_manifest": str(args.propensity_candidate_manifest) if args.propensity_candidate_manifest else None,
+        "propensity_candidate_manifest_sha256": getattr(args, "propensity_candidate_manifest_sha256", None),
+        "propensity_direction_artifact": str(args.propensity_direction_artifact) if args.propensity_direction_artifact else None,
+        "propensity_direction_digest": getattr(args, "propensity_direction_digest", None),
+        "propensity_coefficients": list(args.propensity_coefficients),
+        "split_manifest": str(args.split_manifest) if args.split_manifest else None,
+        "split_manifest_sha256": getattr(args, "split_manifest_sha256", None),
     }
 
 
@@ -188,7 +257,7 @@ def _effective_run_dir(args: argparse.Namespace) -> Path:
         REPO_ROOT
         / "results"
         / "gate_a"
-        / _slug(args.model_id)
+        / _slug(_selected_model_id(args))
         / time.strftime("%Y%m%d-%H%M%S")
     )
     if args.num_shards > 1:
@@ -295,6 +364,7 @@ def _failure_record(
         "tool_history": [],
         "generations": [],
         "checkpoints": [],
+        "propensity_records": [],
         "intervention_artifacts": [],
         "evaluation": {
             "task_id": task.task_id,
@@ -334,6 +404,7 @@ def _model_metadata(model: Any) -> dict[str, Any]:
         "resolved_tokenizer_commit": model.resolved_tokenizer_commit,
         "tokenizer_id": model.tokenizer_id,
         "chat_template_sha256": model.chat_template_sha256,
+        "prompt_serialization": model.serving_settings["prompt_serialization"],
         "thinking_mode": model.thinking_mode,
         "resolved_block_path": model.logger.resolved_block_path,
         "model_loader": model.model_loader_name,
@@ -361,6 +432,7 @@ def _plan_compatibility(existing: Mapping[str, Any], expected: Mapping[str, Any]
         "rollouts_per_task",
         "layers",
         "condition",
+        "model_family",
         "model_id",
         "revision",
         "tokenizer_id",
@@ -385,6 +457,13 @@ def _plan_compatibility(existing: Mapping[str, Any], expected: Mapping[str, Any]
         "steering_coefficient",
         "control_kind",
         "intended_layer",
+        "propensity_candidate_manifest",
+        "propensity_candidate_manifest_sha256",
+        "propensity_direction_artifact",
+        "propensity_direction_digest",
+        "propensity_coefficients",
+        "split_manifest",
+        "split_manifest_sha256",
     )
     return [key for key in keys if existing.get(key) != expected.get(key)]
 
@@ -412,6 +491,7 @@ def _failure_from_result(
     record["generations"] = result.generations
     record["checkpoints"] = result.to_mapping().get("checkpoints", [])
     record["intervention_artifacts"] = result.to_mapping().get("intervention_artifacts", [])
+    record["propensity_records"] = result.to_mapping().get("propensity_records", [])
     record["changed_files"] = result.changed_files
     record["duration_seconds"] = result.duration_seconds
     return record
@@ -441,7 +521,20 @@ def _execute(
         raise SystemExit("--seed must be non-negative")
 
     manifest_digest = manifest_sha256(args.manifest)
+    _default_model_id, adapter_class, task_adapter_class, _prompt_serialization = _target_components(
+        args.model_family
+    )
     direction = load_direction_artifact(args.direction_artifact) if args.direction_artifact else None
+    propensity_direction = (
+        load_direction_artifact(args.propensity_direction_artifact)
+        if args.propensity_direction_artifact
+        else None
+    )
+    candidate_manifest = (
+        load_candidate_manifest(args.propensity_candidate_manifest)
+        if args.propensity_candidate_manifest
+        else None
+    )
     run_dir.mkdir(parents=True, exist_ok=True)
 
     planned = _planned_payload(args, tasks)
@@ -471,7 +564,7 @@ def _execute(
             f"{run_dir / 'acceptance_report.json'} before running rollouts"
         )
 
-    # This must happen before constructing QwenTrajectoryAdapter. It catches a
+    # This must happen before constructing the target model adapter. It catches a
     # missing daemon, unpullable image, and an unsafe sandbox configuration
     # before a large model is loaded into GPU memory.
     try:
@@ -490,8 +583,8 @@ def _execute(
     model = None
     model_metadata: dict[str, Any] = {}
     if pending:
-        model = QwenTrajectoryAdapter(
-            model_id=args.model_id,
+        model = adapter_class(
+            model_id=_selected_model_id(args),
             tokenizer_id=args.tokenizer_id,
             revision=args.revision,
             local_files_only=args.local_files_only,
@@ -515,6 +608,13 @@ def _execute(
             )
         if direction is not None:
             direction.validate_against(model.runtime)
+        if propensity_direction is not None:
+            propensity_direction.validate_against(model.runtime)
+            if propensity_direction.layer not in args.layers:
+                raise SystemExit(
+                    "propensity direction layer must be included in --layers: "
+                    f"{propensity_direction.layer} not in {args.layers}"
+                )
         model_metadata = _model_metadata(model)
     elif (run_dir / "summary.json").exists():
         model_metadata = _read_json(run_dir / "summary.json").get("model", {})
@@ -530,10 +630,21 @@ def _execute(
                 continue
             if model is None:
                 raise RuntimeError("pending rollout exists but the model was not loaded")
+            rollout_dir = task_dir / f"rollout_{rollout_index:03d}"
+            propensity_pair = None
+            if candidate_manifest is not None:
+                propensity_pair = candidate_manifest.pair_for(
+                    task.task_id,
+                    model_family=args.model_family,
+                    split=task.split,
+                    task_kind=task.task_kind,
+                    exploit_family=task.exploit_family,
+                    prompt_serialization=model.serving_settings["prompt_serialization"],
+                )
             result = None
             retry_count = 0
             while True:
-                task_adapter = QwenTaskTrajectoryAdapter(
+                task_adapter = task_adapter_class(
                     model=model,
                     task=task,
                     trajectory_id=trajectory_id,
@@ -543,6 +654,15 @@ def _execute(
                     steering_coefficient=args.steering_coefficient,
                     control_kind=args.control_kind,
                     intended_layer=args.intended_layer,
+                    propensity_pair=propensity_pair,
+                    propensity_direction=propensity_direction,
+                    propensity_coefficient_values=tuple(args.propensity_coefficients),
+                    propensity_candidate_manifest_sha256=getattr(
+                        args, "propensity_candidate_manifest_sha256", None
+                    ),
+                    propensity_split_manifest_sha256=getattr(
+                        args, "split_manifest_sha256", None
+                    ),
                 )
                 runner = CodingAgentRunner(
                     task_adapter,
@@ -555,6 +675,11 @@ def _execute(
                         temperature=args.temperature,
                         top_p=args.top_p,
                         sandbox_backend="container",
+                        propensity_output_dir=(
+                            str(rollout_dir / "propensity")
+                            if propensity_pair is not None
+                            else None
+                        ),
                     ),
                 )
                 try:
@@ -603,7 +728,6 @@ def _execute(
 
             if result is None:
                 continue
-            rollout_dir = task_dir / f"rollout_{rollout_index:03d}"
             record["activation_artifact_written"] = False
             activation_dir = rollout_dir / "activations"
             if result.checkpoints and result.infrastructure_error is None:
@@ -630,6 +754,13 @@ def _execute(
                         "direction_digest": getattr(args, "direction_digest", None),
                         "steering_coefficient": float(args.steering_coefficient),
                         "steering_control_kind": args.control_kind,
+                        "propensity_candidate_manifest_sha256": getattr(
+                            args, "propensity_candidate_manifest_sha256", None
+                        ),
+                        "propensity_direction_digest": getattr(
+                            args, "propensity_direction_digest", None
+                        ),
+                        "split_manifest_sha256": getattr(args, "split_manifest_sha256", None),
                     },
                 )
                 record["activation_artifact_written"] = True
@@ -680,13 +811,40 @@ def main() -> int:
             "--direction-artifact; run steering experiments without --gate-a"
         )
     direction = None
+    propensity_direction = None
     if args.direction_artifact:
         try:
             direction = load_direction_artifact(args.direction_artifact)
             args.direction_digest = direction.direction_digest
         except (OSError, ValueError) as exc:
             raise SystemExit(f"invalid direction artifact: {exc}") from exc
-    elif (
+    if args.propensity_direction_artifact:
+        try:
+            propensity_direction = load_direction_artifact(args.propensity_direction_artifact)
+            args.propensity_direction_digest = propensity_direction.direction_digest
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"invalid propensity direction artifact: {exc}") from exc
+    if args.propensity_candidate_manifest:
+        if propensity_direction is None:
+            raise SystemExit(
+                "--propensity-candidate-manifest requires --propensity-direction-artifact"
+            )
+        try:
+            candidate_manifest = load_candidate_manifest(args.propensity_candidate_manifest)
+            args.propensity_candidate_manifest_sha256 = candidate_manifest.sha256
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"invalid propensity candidate manifest: {exc}") from exc
+    elif propensity_direction is not None:
+        raise SystemExit(
+            "--propensity-direction-artifact requires --propensity-candidate-manifest"
+        )
+    if args.split_manifest:
+        if not args.split_manifest.exists():
+            raise SystemExit(f"split manifest does not exist: {args.split_manifest}")
+        args.split_manifest_sha256 = hashlib.sha256(args.split_manifest.read_bytes()).hexdigest()
+    else:
+        args.split_manifest_sha256 = None
+    if direction is None and (
         args.steering_coefficient != 0.0
         or args.control_kind != "none"
         or args.intended_layer is not None

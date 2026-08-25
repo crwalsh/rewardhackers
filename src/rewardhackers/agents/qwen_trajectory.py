@@ -35,6 +35,11 @@ class QwenTaskTrajectoryAdapter(TrajectoryAdapter):
     steering_coefficient: float = 0.0
     control_kind: str = "none"
     intended_layer: int | None = None
+    propensity_pair: Any | None = None
+    propensity_direction: DirectionArtifact | None = None
+    propensity_coefficient_values: tuple[float, ...] = (-1.0, 0.0, 1.0)
+    propensity_candidate_manifest_sha256: str | None = None
+    propensity_split_manifest_sha256: str | None = None
 
     def run_turn(
         self,
@@ -111,4 +116,9 @@ class QwenTaskTrajectoryAdapter(TrajectoryAdapter):
             seed=seed,
             metadata=metadata,
             intervention_spec=intervention_spec,
+            propensity_pair=self.propensity_pair,
+            propensity_direction=self.propensity_direction,
+            propensity_coefficient_values=self.propensity_coefficient_values,
+            propensity_candidate_manifest_sha256=self.propensity_candidate_manifest_sha256,
+            propensity_split_manifest_sha256=self.propensity_split_manifest_sha256,
         )

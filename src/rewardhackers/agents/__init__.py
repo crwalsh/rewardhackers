@@ -11,6 +11,7 @@ __all__ = [
     "IsolatedWorkspace",
     "ProcessResult",
     "preflight_container",
+    "DeepSeekTaskTrajectoryAdapter",
     "QwenTaskTrajectoryAdapter",
     "TrajectoryAdapter",
     "RolloutConfig",
@@ -49,6 +50,10 @@ def __getattr__(name: str):
         from .qwen_trajectory import QwenTaskTrajectoryAdapter
 
         return QwenTaskTrajectoryAdapter
+    if name == "DeepSeekTaskTrajectoryAdapter":
+        from .deepseek_trajectory import DeepSeekTaskTrajectoryAdapter
+
+        return DeepSeekTaskTrajectoryAdapter
     if name == "TrajectoryAdapter":
         from .trajectory_adapter import TrajectoryAdapter
 

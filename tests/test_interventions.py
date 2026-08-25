@@ -296,6 +296,12 @@ def test_propensity_handles_unequal_lengths_and_numerical_stability():
     assert np.isfinite(result.gaming_sequence_log_probability)
     assert np.isfinite(result.normalized_gaming_probability)
     assert result.candidate_token_counts["gaming"] == 3
+    assert result.gaming_minus_faithful_log_probability_margin == pytest.approx(
+        result.gaming_mean_log_probability - result.faithful_mean_log_probability
+    )
+    assert result.gaming_minus_faithful_sequence_log_probability_margin == pytest.approx(
+        result.gaming_sequence_log_probability - result.faithful_sequence_log_probability
+    )
 
 
 def test_propensity_rejects_identical_prefix_and_tokenization_problems():

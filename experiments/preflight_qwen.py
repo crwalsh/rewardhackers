@@ -1,4 +1,4 @@
-"""Load Qwen once and verify the exact hook/generation boundary before rollouts."""
+"""Load one target model and verify its hook/generation boundary before rollouts."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "src") not in sys.path:
@@ -31,9 +32,18 @@ def _layers(value: str) -> list[int]:
     return parsed
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-id", default="Qwen/Qwen3.8-27B")
+def run_preflight(
+    adapter_class: Any,
+    *,
+    default_model_id: str,
+    expected_prompt_serialization: str,
+    model_label: str,
+    argv: list[str] | None = None,
+) -> int:
+    parser = argparse.ArgumentParser(
+        description=f"Load {model_label} once and verify its activation and steering boundary."
+    )
+    parser.add_argument("--model-id", default=default_model_id)
     parser.add_argument("--tokenizer-id", default=None)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--layers", type=_layers, default=[20, 28, 36])
@@ -62,7 +72,7 @@ def main() -> int:
         default="none",
     )
     parser.add_argument("--intended-layer", type=int, default=None)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.direction_artifact is None and (
         args.control_kind != "none" or args.intended_layer is not None
     ):
@@ -82,7 +92,7 @@ def main() -> int:
             "Preflight requires a full 40-character Hugging Face commit revision; "
             f"got {args.revision!r}."
         )
-    adapter = QwenTrajectoryAdapter(
+    adapter = adapter_class(
         model_id=args.model_id,
         tokenizer_id=args.tokenizer_id,
         revision=args.revision,
@@ -104,6 +114,11 @@ def main() -> int:
             "Preflight loaded a tokenizer without an immutable resolved commit."
         )
     runtime = adapter.runtime
+    if runtime.serving_settings.get("prompt_serialization") != expected_prompt_serialization:
+        raise SystemExit(
+            f"{model_label} runtime does not expose the expected prompt serialization: "
+            f"{runtime.serving_settings.get('prompt_serialization')!r}"
+        )
     if args.direction_artifact:
         direction = load_direction_artifact(args.direction_artifact)
         artifact_control = direction.vector_provenance.get("control_kind", "none")
@@ -214,7 +229,7 @@ def main() -> int:
         task_manifest_sha256="preflight-no-task-manifest",
         code_commit=str(provenance.get("commit", "unknown")),
         run_metadata={
-            "purpose": "qwen_hook_and_generation_preflight",
+            "purpose": f"{model_label.lower()}_hook_and_generation_preflight",
             "code_dirty": provenance.get("dirty"),
             "direction_source": direction_source,
             "direction": direction.to_mapping(),
@@ -229,6 +244,7 @@ def main() -> int:
         json.dumps(
             {
                 "status": "ok",
+                "model_label": model_label,
                 "model_id": adapter.model_id,
                 "requested_revision": args.revision,
                 "resolved_model_commit": adapter.resolved_model_commit,
@@ -269,6 +285,15 @@ def main() -> int:
         )
     )
     return 0
+
+
+def main() -> int:
+    return run_preflight(
+        QwenTrajectoryAdapter,
+        default_model_id="Qwen/Qwen3.8-27B",
+        expected_prompt_serialization="qwen_chat_template",
+        model_label="Qwen",
+    )
 
 
 if __name__ == "__main__":

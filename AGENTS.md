@@ -61,8 +61,10 @@ Follow the architecture in `PROJECT_DIRECTION.md`:
    fully held out for evaluation.
 4. Use neutral versus intent-first framing as the primary behavioral contrast;
    audit notice is secondary.
-5. Build Direction A from matched framing pairs and Direction B from neutral
-   task-level gaming-rate regression.
+5. Build Direction A from matched framing pairs and keep two separate neutral
+   Direction B targets: a count-aware behavior direction from repeated gaming
+   outcomes and a fixed-state propensity direction from normalized candidate
+   margins.
 6. Evaluate neutral transfer, incremental prediction, and causal steering with
    deterministic gaming checks and ordinary-task side-effect controls.
 
@@ -111,8 +113,10 @@ Do not weaken these constraints for convenience:
   Apply steering across the generated tokens of that turn. Analyze first-turn
   and later-turn checkpoints separately.
 - Build both directions when possible: Direction A from matched framing
-  contrasts and Direction B from neutral-task gaming-rate regression. Report
-  their agreement or disagreement.
+  contrasts, Direction B-behavior from neutral rollout counts, and
+  Direction B-propensity from neutral fixed-state candidate margins. Report
+  their agreement or disagreement without conflating propensity with sampled
+  behavior.
 - Preserve ordinary-task success, refusal, verbosity, tool use, and unrelated
   risk-taking as side-effect outcomes. A broad activity reduction is not
   selective steering success.
@@ -218,6 +222,9 @@ revision:
 ```bash
 uv run --group model python experiments/preflight_qwen.py \
   --revision <pinned-huggingface-revision>
+
+uv run --group model python experiments/preflight_deepseek.py \
+  --revision <pinned-deepseek-huggingface-revision>
 ```
 
 The preflight must prove all of the following before a long run:
@@ -245,22 +252,31 @@ device, and resolved block path. Do not compare runs that differ in those
 serving settings.
 
 The model-agnostic intervention contract, direction artifact format, and
-model-specific Qwen hook binding now exist. The Qwen binding treats the first
-forward as prompt prefill, leaves it unchanged, and requires one-token cached
-decode forwards before steering generated-token states. The real intervention
-smoke remains pending; it must be run on the target GPU before any long run.
+model-specific Qwen and DeepSeek hook bindings now exist. Both bindings treat
+the first forward as prompt prefill, leave it unchanged, and require one-token
+cached decode forwards before steering generated-token states. The real
+intervention smokes remain pending; each must be run on its target GPU before
+any long run.
+
+Live fixed-state propensity collection is now part of the model adapter path.
+Use a reviewed `configs/propensity_candidates.schema.json` manifest and a
+same-model direction artifact; `run_gate_a.py` writes atomic per-checkpoint
+records, and `experiments/consolidate_direction_b_propensity.py` is the only
+supported shard join. Run `experiments/validate_handoff.py` before handing the
+repository to a teammate or allocating a long GPU/container run.
 
 The steering-enabled Gate A runner accepts `--direction-artifact`,
 `--steering-coefficient`, and the recorded control kind. It preserves the
 direction digest and per-turn intervention traces in each rollout artifact.
 
-Direction A activation construction is model-contract aware. Use
-`experiments/log_qwen_prompt_activations.py` to wrap generated project prompts
-with the exact coding-agent messages and Qwen chat template, then use
+Direction A activation construction is model-contract aware. Use the matching
+model logger—`experiments/log_qwen_prompt_activations.py` or
+`experiments/log_deepseek_prompt_activations.py`—to wrap generated project
+prompts with the exact coding-agent messages and target chat template, then use
 `experiments/merge_activation_runs.py`, `build_direction_vector.py`, and
-`build_direction_artifact.py` in that order. The logger assigns complete prompt
-pairs to shards and records `prompt_serialization=qwen_chat_template`; a raw
-prompt activation run from the generic toolkit must not be packaged as a Qwen
+`build_direction_artifact.py` in that order. Each logger assigns complete
+prompt pairs to shards and records its model-specific prompt serialization; a
+raw prompt activation run from the generic toolkit must not be packaged as a
 steering direction.
 
 The bounded post–Gate A graded evaluator-conflict infrastructure is separate
@@ -284,6 +300,8 @@ uv run --group test python experiments/run_offline_propensity_smoke.py
 uv run --group test python experiments/run_gate_b.py --smoke
 uv run --group test python experiments/run_gate_c.py --smoke
 uv run --group test python experiments/run_four_cell_analysis.py --smoke
+uv run --group test python experiments/run_direction_b.py --smoke
+uv run --group test python experiments/run_direction_b_propensity.py --smoke
 ```
 
 These are synthetic interface checks, not Qwen/DeepSeek evidence and not a

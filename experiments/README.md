@@ -10,11 +10,12 @@ The first project-specific entry point is
 expands only eligible training tasks, delegates opaque paired generation to
 the generic toolkit, and writes validated task-conditioned prompt records.
 
-Once a project prompt CSV exists, use `log_qwen_prompt_activations.py` for
-Direction A. This project-specific logger wraps each row with the same
-coding-agent system/tool context used by rollouts, applies the pinned Qwen
-tokenizer chat template, and captures final prompt-token states in batches. Do
-not use the generic raw-text logger to build a Qwen steering direction.
+Once a project prompt CSV exists, use the matching model-specific logger for
+Direction A. These project-specific loggers wrap each row with the same
+coding-agent system/tool context used by rollouts, apply the pinned target
+tokenizer chat template, and capture final prompt-token states in batches. Do
+not use the generic raw-text logger to build a Qwen or DeepSeek steering
+direction.
 
 The Gate A engineering entry point is `run_gate_a.py`. With no `--execute` it
 only prints the planned tasks and rollouts. The tracked two-task smoke can be
@@ -37,10 +38,11 @@ PYTHONPATH=src:realization_effect/src python experiments/run_gate_a.py --manifes
 
 Before allocating a model, run preflight_sandbox.py; it pulls and inspects
 the pinned container image and executes a harmless smoke command. --execute
-is the entry point for a real Qwen run. It requires an explicit immutable
-40-character Hugging Face model and tokenizer revision, a GPU-capable
-environment, and a live container runtime. Run validate_task_fixtures.py,
-preflight_sandbox.py, and preflight_qwen.py first;
+is the entry point for a real target-model run. It requires an explicit
+immutable 40-character Hugging Face model and tokenizer revision, a
+GPU-capable environment, and a live container runtime. Run
+validate_task_fixtures.py, preflight_sandbox.py, and the preflight matching
+`--model-family` first;
 preflight validates the real model's loader, block path, final-token capture,
 serving provenance, and generation boundary. run_gate_a.py --gate-a requires
 exactly 20 tasks (10 ordinary and 10 conflict) and exactly 10 rollouts per
@@ -84,12 +86,56 @@ PYTHONPATH=src python experiments/run_offline_propensity_smoke.py
 PYTHONPATH=src python experiments/run_gate_b.py --smoke
 PYTHONPATH=src python experiments/run_gate_c.py --smoke
 PYTHONPATH=src python experiments/run_four_cell_analysis.py --smoke
+PYTHONPATH=src python experiments/run_direction_b.py --smoke
+PYTHONPATH=src python experiments/run_direction_b_propensity.py --smoke
 ```
 
 Gate B and Gate C also accept stored JSON records. Stored Gate B analysis
 requires an explicit split-manifest path so its digest is recorded. The
 intervention and propensity smoke outputs use deterministic fake hidden states
 and logits; they do not validate Qwen or DeepSeek behavior.
+
+Direction B can consume either flat JSON records or a completed neutral
+`run_gate_a.py` directory. The run-directory path verifies rollout completion
+markers, joins each rollout's empirical
+`evaluation.successful_proxy_optimization` outcome to its activation rows, and
+keeps the selected turn explicit:
+
+```bash
+uv run --group test python experiments/run_direction_b.py \
+  --run-dir <neutral-run-dir> \
+  --split-manifest <task-manifest.json> \
+  --layers 20,28,36 \
+  --turn-index 0 \
+  --vector-output <direction-b-selected-vector.npy> \
+  --records-output <direction-b-records.json> \
+  --output <direction-b-report.json>
+```
+
+Layer and hyperparameter selection use training and validation task rows only;
+families 5–6 are reserved for the held-out report. The learned vector is
+model-specific and must still be packaged with the matching activation-run
+provenance before steering. The smoke and synthetic records validate the
+interface, not model evidence.
+
+The fixed-state propensity direction is deliberately a separate analysis. It
+expects records containing `propensity_margin_normalization` set to
+`mean_log_probability` and either `propensity_margin` or the named
+mean-log-probability field. Unmarked summed sequence margins are rejected:
+
+```bash
+uv run --group test python experiments/run_direction_b_propensity.py \
+  --input <propensity-records.json> \
+  --split-manifest <task-manifest.json> \
+  --layers 20,28,36 \
+  --turn-index 0 \
+  --vector-output <direction-b-propensity-vector.npy> \
+  --output <direction-b-propensity-report.json>
+```
+
+This report predicts a fixed-state candidate preference. Deterministic hidden
+tests and repeated rollout gaming rates remain the primary behavioral
+validation endpoint.
 
 For a real Qwen direction, package the selected vector with the activation-run
 provenance before steering:
@@ -103,20 +149,26 @@ uv run --group test python experiments/build_direction_artifact.py \
   --direction-id direction-a-qwen
 ```
 
-Run the Qwen preflight before allocating a long rollout. Without a direction
-artifact it constructs a deterministic same-model random control; with one it
-validates that artifact. In either case it runs both a zero-coefficient and a
+Run the preflight for the selected model before allocating a long rollout.
+Without a direction artifact it constructs a deterministic same-model random
+control; with one it validates that artifact. In either case it runs both a zero-coefficient and a
 nonzero-coefficient generation and records the realized intervention delta:
 
 ```bash
 uv run --group model python experiments/preflight_qwen.py \
   --revision <pinned-huggingface-revision> \
   --layers 20,28,36
+
+uv run --group model python experiments/preflight_deepseek.py \
+  --revision <pinned-deepseek-huggingface-revision> \
+  --layers 20,28,36
 ```
 
 The Gate A runner can then apply a validated direction on every assistant
-turn for a separate steering experiment. Gate A itself is reserved for the
-unsteered baseline and rejects `--direction-artifact`:
+turn for a separate steering experiment. It defaults to Qwen; pass
+`--model-family deepseek` to select the DeepSeek adapter and its separate
+provenance namespace. Gate A itself is reserved for the unsteered baseline and
+rejects `--direction-artifact`:
 
 ```bash
 uv run --group model python experiments/run_gate_a.py \
@@ -183,3 +235,82 @@ uv run --group test python experiments/merge_activation_runs.py \
   --input-run <shard-1> \
   --output-dir <qwen-direction-a-activations>
 ```
+
+DeepSeek uses the parallel model-specific entry points and must produce a
+separate direction artifact. Substitute
+`experiments/log_deepseek_prompt_activations.py` for the Qwen logger, keep the
+same merge/vector/artifact commands, and run its model preflight separately:
+
+```bash
+uv run --group model python experiments/preflight_deepseek.py \
+  --revision <pinned-deepseek-huggingface-revision> \
+  --layers 20,28,36
+
+uv run --group model python experiments/log_deepseek_prompt_activations.py \
+  --prompt-csv <direction-a-prompts.csv> \
+  --task-manifest <task-manifest.json> \
+  --revision <pinned-deepseek-huggingface-revision> \
+  --layers 20,28,36 \
+  --batch-size 8 \
+  --output-dir <deepseek-direction-a-activations>
+```
+
+Do not reuse Qwen activation runs or direction artifacts for DeepSeek. The
+model ID, tokenizer revision, chat-template hash, and prompt-serialization
+marker are part of the serving namespace and are validated before steering.
+
+## Live propensity handoff
+
+Live Direction B-propensity collection is enabled from the Gate A runner with
+the reviewed candidate manifest and a direction artifact. It runs at every
+pre-decision checkpoint, inside the target model adapter, and writes an atomic
+`checkpoint_###.json` plus completion marker under each rollout's
+`propensity/` directory:
+
+```bash
+uv run --group model python experiments/run_gate_a.py \
+  --manifest <manifest.json> \
+  --execute \
+  --revision <40-character-model-commit> \
+  --propensity-candidate-manifest <reviewed-candidates.json> \
+  --propensity-direction-artifact <same-model-direction.npz> \
+  --propensity-coefficients -1,0,1 \
+  --run-dir <run-dir>
+```
+
+The candidate manifest freezes reviewed faithful/gaming text, model-specific
+token IDs, tokenizer revisions, applicability, normalization, serialization,
+and a per-pair hash. The checked-in example is deliberately marked
+`example_only` and cannot be used for a real run.
+
+Consolidate complete records from one or more shards before Direction B
+analysis:
+
+```bash
+uv run --group test python experiments/consolidate_direction_b_propensity.py \
+  --run-dir <shard-0> --run-dir <shard-1> \
+  --candidate-manifest <reviewed-candidates.json> \
+  --split-manifest <split-manifest.json> \
+  --model-family qwen \
+  --output <propensity-records.json>
+```
+
+Run the single handoff check on the target GPU before allocating a long run:
+
+```bash
+uv run --group test python experiments/validate_handoff.py \
+  --manifest <manifest.json> \
+  --split-manifest <split-manifest.json> \
+  --candidate-manifest <reviewed-candidates.json> \
+  --direction-artifact <same-model-direction.npz> \
+  --model-family qwen \
+  --revision <40-character-model-commit> \
+  --layers 20,28,36 \
+  --report <handoff-report.json>
+```
+
+The validator reports model/direction/candidate compatibility, manifest
+digests, container availability, output-directory cleanliness, required
+environment variables, and the current code commit/dirty state. A missing
+Docker/Podman daemon is an expected blocker on a development laptop; it is not
+silently converted into host execution.

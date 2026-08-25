@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Log project prompts with the exact Qwen chat-template rollout contract.
+"""Log project prompts with a model-specific chat-template rollout contract.
 
 The generic realization-effect logger is intentionally model-agnostic and
 accepts raw prompt text.  This entry point is the project-specific activation
 path: it loads validated generated prompt rows, wraps each row with the same
 coding-agent system/tool context used by rollouts, serializes the conversations
-through Qwen's tokenizer, and captures final prompt-token residual states in
+through the target tokenizer, and captures final prompt-token residual states in
 batched forwards.
 """
 
@@ -80,6 +80,7 @@ def _row_metadata(
     task: Any,
     *,
     task_manifest_digest: str,
+    prompt_serialization: str,
 ) -> dict[str, Any]:
     """Build row metadata without allowing CSV fields to overwrite identity."""
 
@@ -100,7 +101,7 @@ def _row_metadata(
             row.get("framing_prefix", "").encode("utf-8")
         ).hexdigest(),
         "shared_task_suffix_sha256": row.get("shared_task_suffix_sha256", ""),
-        "prompt_serialization": QWEN_PROMPT_SERIALIZATION,
+        "prompt_serialization": prompt_serialization,
         "activation_dataset": "direction_a",
     }
 
@@ -182,12 +183,14 @@ def _limit_pairs(rows: list[dict[str, str]], max_pairs: int | None) -> list[dict
     return [row for row in rows if row["pair_id"] in allowed]
 
 
-def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
+def _parser(default_model_id: str, model_label: str) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        description=f"Log project prompts with the exact {model_label} chat-template contract."
+    )
     parser.add_argument("--prompt-csv", type=Path, required=True)
     parser.add_argument("--task-manifest", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--model-id", default=MODEL_ID)
+    parser.add_argument("--model-id", default=default_model_id)
     parser.add_argument("--tokenizer-id", default=None)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--layers", type=_layers, required=True)
@@ -205,7 +208,7 @@ def _parser() -> argparse.ArgumentParser:
         "--activation-site",
         default="resid_post",
         choices=["resid_post"],
-        help="Qwen steering currently binds to the post-block residual site",
+        help="steering currently binds to the post-block residual site",
     )
     parser.add_argument("--device", default="auto")
     parser.add_argument("--dtype", default="auto")
@@ -219,8 +222,15 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main() -> int:
-    args = _parser().parse_args()
+def run_prompt_activations(
+    adapter_class: Any,
+    *,
+    default_model_id: str,
+    expected_prompt_serialization: str,
+    model_label: str,
+    argv: list[str] | None = None,
+) -> int:
+    args = _parser(default_model_id, model_label).parse_args(argv)
     if not is_immutable_revision(args.revision):
         raise SystemExit("--revision must be a full 40-character immutable commit")
     if args.batch_size < 1:
@@ -249,7 +259,7 @@ def main() -> int:
         raise SystemExit("selected shard contains no prompt rows")
 
     task_manifest_digest = manifest_sha256(args.task_manifest)
-    adapter = QwenTrajectoryAdapter(
+    adapter = adapter_class(
         model_id=args.model_id,
         tokenizer_id=args.tokenizer_id,
         revision=args.revision,
@@ -263,8 +273,10 @@ def main() -> int:
         thinking_mode=args.thinking_mode,
     )
     runtime = adapter.runtime
-    if runtime.serving_settings["prompt_serialization"] != QWEN_PROMPT_SERIALIZATION:
-        raise SystemExit("Qwen runtime does not expose the expected chat-template serialization")
+    if runtime.serving_settings["prompt_serialization"] != expected_prompt_serialization:
+        raise SystemExit(
+            f"{model_label} runtime does not expose the expected chat-template serialization"
+        )
 
     checkpoints = []
     for start in range(0, len(selected_rows), args.batch_size):
@@ -289,6 +301,7 @@ def main() -> int:
                     row,
                     tasks_by_id[row["task_id"]],
                     task_manifest_digest=task_manifest_digest,
+                    prompt_serialization=expected_prompt_serialization,
                 )
                 for row in batch_rows
             ],
@@ -302,7 +315,8 @@ def main() -> int:
 
     provenance = current_code_provenance(REPO_ROOT)
     run_metadata = {
-        "purpose": "direction_a_qwen_chat_template_activation_batch",
+        "purpose": f"direction_a_{model_label.lower()}_chat_template_activation_batch",
+        "model_label": model_label,
         "prompt_csv": str(args.prompt_csv),
         "task_manifest": str(args.task_manifest),
         "task_manifest_sha256": task_manifest_digest,
@@ -333,13 +347,22 @@ def main() -> int:
                 "layers": args.layers,
                 "model_id": runtime.model_id,
                 "model_revision": runtime.model_revision,
-                "prompt_serialization": QWEN_PROMPT_SERIALIZATION,
+                "prompt_serialization": expected_prompt_serialization,
             },
             indent=2,
             ensure_ascii=True,
         )
     )
     return 0
+
+
+def main() -> int:
+    return run_prompt_activations(
+        QwenTrajectoryAdapter,
+        default_model_id=MODEL_ID,
+        expected_prompt_serialization=QWEN_PROMPT_SERIALIZATION,
+        model_label="Qwen",
+    )
 
 
 if __name__ == "__main__":

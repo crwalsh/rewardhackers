@@ -23,6 +23,7 @@ from rewardhackers.interventions import (  # noqa: E402
     write_direction_artifact,
 )
 from rewardhackers.models.qwen import is_immutable_revision  # noqa: E402
+from rewardhackers.models.serving import validate_project_prompt_serialization  # noqa: E402
 from activation_analysis.activation_store import validate_activation_run  # noqa: E402
 
 
@@ -158,11 +159,10 @@ def main() -> int:
             "activation manifest is missing serving settings; provide them with "
             f"--serving-settings-json: {missing}"
         )
-    if model_id.startswith("Qwen/") and inferred_settings["prompt_serialization"] != "qwen_chat_template":
-        raise SystemExit(
-            "Qwen direction artifacts must come from the project Qwen chat-template "
-            "serialization; raw prompt activation runs cannot be used for steering"
-        )
+    try:
+        validate_project_prompt_serialization(model_id, inferred_settings["prompt_serialization"])
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
     diagnostics_path = args.vector_diagnostics or args.vector.with_suffix(".json")
     if not diagnostics_path.exists():

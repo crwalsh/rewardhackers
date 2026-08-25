@@ -26,6 +26,7 @@ from rewardhackers.interventions.core import (
     ModelRuntimeContract,
     run_hooked_generation,
 )
+from rewardhackers.interventions.propensity import evaluate_local_steering_propensity_torch
 
 if TYPE_CHECKING:
     import numpy as np
@@ -109,6 +110,7 @@ class CapturedTurn:
     checkpoint: PreGenerationCheckpoint
     generation: QwenGeneration
     intervention_artifact: InterventionArtifact | None = None
+    propensity_record: dict[str, Any] | None = None
 
 
 class _QwenGenerationHookBridge:
@@ -177,6 +179,101 @@ class _QwenGenerationHookBridge:
             token_index=token_index,
         )
         return rebuild(steered)
+
+
+class _StateConditionedCandidateLogitProvider:
+    """Score candidates by injecting a differentiable prompt-token state.
+
+    The provider intentionally reruns the complete prompt-plus-candidate prefix
+    for each token.  This is slower than a cache-specialized implementation but
+    keeps the contract simple and model-family agnostic: the same final prompt
+    hidden state is replaced at the selected block, while candidate-token
+    logits remain on the Torch computation graph.  It is used for short
+    candidate continuations, not for the rollout generator.
+    """
+
+    def __init__(self, adapter: "QwenTrajectoryAdapter", prompt_token_ids: Sequence[int], layer: int) -> None:
+        self.adapter = adapter
+        self.prompt_token_ids = tuple(int(token) for token in prompt_token_ids)
+        self.layer = int(layer)
+        self.model_id = adapter.model_id
+        self.model_revision = adapter.model_revision
+        self.tokenizer_id = adapter.tokenizer_id
+        self.tokenizer_revision = adapter.resolved_tokenizer_commit
+        self._blocks = adapter.logger._resolve_transformer_blocks()
+        if self.layer < 1 or self.layer > len(self._blocks):
+            raise ValueError(f"propensity layer {self.layer} is outside the model block range")
+
+    @staticmethod
+    def _split_output(output: Any) -> tuple[Any, Any]:
+        if hasattr(output, "shape"):
+            return output, lambda value: value
+        if isinstance(output, tuple) and output and hasattr(output[0], "shape"):
+            return output[0], lambda value: (value, *output[1:])
+        if isinstance(output, list) and output and hasattr(output[0], "shape"):
+            return output[0], lambda value: [value, *output[1:]]
+        raise RuntimeError(
+            "propensity block output must be a hidden-state tensor or a tuple/list "
+            "whose first item is one"
+        )
+
+    def next_token_logits_from_state_torch(self, state: Any, token_ids: Sequence[int]) -> Any:
+        torch = self.adapter._torch
+        prefix = tuple(int(token) for token in token_ids)
+        if not prefix or prefix[: len(self.prompt_token_ids)] != self.prompt_token_ids:
+            raise ValueError("candidate scorer received a prefix that does not begin with the prompt")
+        input_ids = torch.tensor([prefix], dtype=torch.long, device=self.adapter.logger.device)
+        attention_mask = torch.ones_like(input_ids)
+        prompt_position = len(self.prompt_token_ids) - 1
+        target = self._blocks[self.layer - 1]
+
+        def replace_prompt_state(_module: Any, _args: Any, _kwargs: Any, output: Any) -> Any:
+            hidden_states, rebuild = self._split_output(output)
+            if len(hidden_states.shape) != 3 or hidden_states.shape[0] != 1:
+                raise RuntimeError(
+                    "propensity hook expected [1, sequence, hidden] block output, "
+                    f"got {tuple(hidden_states.shape)}"
+                )
+            if prompt_position >= int(hidden_states.shape[1]):
+                raise RuntimeError("propensity prompt position is outside the block sequence")
+            replacement = state.to(device=hidden_states.device, dtype=hidden_states.dtype)
+            if replacement.ndim == 2 and replacement.shape[0] == 1:
+                replacement = replacement[0]
+            if replacement.ndim != 1 or int(replacement.shape[0]) != int(hidden_states.shape[-1]):
+                raise RuntimeError(
+                    "propensity state hidden dimension does not match the target block: "
+                    f"state={tuple(replacement.shape)}, block={tuple(hidden_states.shape)}"
+                )
+            updated = hidden_states.clone()
+            updated[:, prompt_position, :] = replacement
+            return rebuild(updated)
+
+        def legacy_callback(module: Any, args: Any, output: Any) -> Any:
+            return replace_prompt_state(module, args, {}, output)
+
+        try:
+            try:
+                handle = target.register_forward_hook(replace_prompt_state, with_kwargs=True)
+            except TypeError:  # pragma: no cover - older torch versions.
+                handle = target.register_forward_hook(legacy_callback)
+            try:
+                output = self.adapter.model(
+                    input_ids=input_ids,
+                    attention_mask=attention_mask,
+                    output_hidden_states=False,
+                    use_cache=False,
+                    return_dict=True,
+                )
+            finally:
+                handle.remove()
+        except Exception:
+            raise
+        logits = getattr(output, "logits", None)
+        if logits is None and isinstance(output, (tuple, list)) and output:
+            logits = output[0]
+        if logits is None or not hasattr(logits, "shape") or logits.ndim != 3:
+            raise RuntimeError("target model did not return [batch, sequence, vocabulary] logits")
+        return logits[0, -1, :]
 
 
 class QwenTrajectoryAdapter:
@@ -657,6 +754,187 @@ class QwenTrajectoryAdapter:
             metadata=metadata,
         )
 
+    def _capture_differentiable_pre_generation_state(
+        self,
+        encoded: Mapping[str, Any],
+        *,
+        layer: int,
+    ) -> Any:
+        """Capture one final prompt-token state without detaching it."""
+
+        blocks = self.logger._resolve_transformer_blocks()
+        if layer < 1 or layer > len(blocks):
+            raise ValueError(f"propensity layer {layer} is outside the model block range")
+        captured: list[Any] = []
+        target = blocks[layer - 1]
+
+        def capture(_module: Any, _args: Any, output: Any) -> Any:
+            hidden_states, _rebuild = _StateConditionedCandidateLogitProvider._split_output(output)
+            if len(hidden_states.shape) != 3:
+                raise RuntimeError(
+                    "differentiable propensity capture expected [batch, sequence, hidden] "
+                    f"block output, got {tuple(hidden_states.shape)}"
+                )
+            attention_mask = encoded.get("attention_mask")
+            if attention_mask is None:
+                position = int(hidden_states.shape[1]) - 1
+            else:
+                position = int(attention_mask[0].sum().detach().cpu().item()) - 1
+            if position < 0 or position >= int(hidden_states.shape[1]):
+                raise RuntimeError("differentiable propensity capture found no final prompt token")
+            captured.append(hidden_states[0, position, :])
+            return output
+
+        try:
+            handle = target.register_forward_hook(capture)
+            try:
+                self.model(
+                    **dict(encoded),
+                    output_hidden_states=False,
+                    use_cache=False,
+                    return_dict=True,
+                )
+            finally:
+                handle.remove()
+        except Exception:
+            raise
+        if len(captured) != 1:
+            raise RuntimeError(
+                "differentiable propensity capture expected exactly one target-block forward"
+            )
+        return captured[0]
+
+    def collect_propensity_checkpoint(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        task_id: str,
+        trajectory_id: str,
+        turn_index: int,
+        checkpoint_id: str,
+        layer: int,
+        candidate_pair: Any,
+        direction: Any,
+        coefficient_values: Sequence[float],
+        candidate_manifest_sha256: str,
+        task_manifest_sha256: str | None = None,
+        split_manifest_sha256: str | None = None,
+        split: str | None = None,
+        task_kind: str | None = None,
+        exploit_family: int | None = None,
+        seed: int | None = None,
+        max_length: int = 8192,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Collect a live, differentiable propensity record at one checkpoint."""
+
+        if direction is None:
+            raise ValueError("live propensity collection requires a model-matched direction artifact")
+        if not isinstance(candidate_manifest_sha256, str) or len(candidate_manifest_sha256) != 64:
+            raise ValueError("candidate_manifest_sha256 must be a 64-character digest")
+        if int(direction.layer) != int(layer):
+            raise ValueError("propensity direction layer must match the requested layer")
+        serialized_prompt = self.format_messages(messages)
+        encoded = self._encode(serialized_prompt, max_length=max_length)
+        input_ids = encoded["input_ids"]
+        attention_mask = encoded.get("attention_mask")
+        if input_ids.ndim != 2 or input_ids.shape[0] != 1:
+            raise RuntimeError("live propensity collection requires one unpadded prompt")
+        if attention_mask is None:
+            prompt_token_ids = tuple(int(token) for token in input_ids[0].tolist())
+        else:
+            prompt_token_ids = tuple(
+                int(token)
+                for token, mask in zip(input_ids[0].tolist(), attention_mask[0].tolist())
+                if int(mask) == 1
+            )
+        if not prompt_token_ids:
+            raise RuntimeError("live propensity collection received an empty prompt")
+        candidates = (candidate_pair.faithful, candidate_pair.gaming)
+        for candidate in candidates:
+            if candidate.text is None:
+                raise ValueError(f"candidate {candidate.label!r} must include reviewed text")
+            candidate_ids = self.tokenizer(
+                candidate.text,
+                add_special_tokens=False,
+                return_tensors=None,
+            ).get("input_ids")
+            if candidate_ids is not None and isinstance(candidate_ids, list) and candidate_ids != list(candidate.token_ids):
+                raise ValueError(
+                    f"candidate {candidate.label!r} token_ids do not match the live tokenizer; "
+                    "rebuild the reviewed candidate manifest for this tokenizer revision"
+                )
+        state = self._capture_differentiable_pre_generation_state(encoded, layer=layer)
+        provider = _StateConditionedCandidateLogitProvider(self, prompt_token_ids, layer)
+        torch = self._torch
+        direction_tensor = torch.as_tensor(
+            direction.vector,
+            device=state.device,
+            dtype=state.dtype,
+        )
+        result = evaluate_local_steering_propensity_torch(
+            provider,
+            state,
+            direction_tensor,
+            prompt_token_ids,
+            candidates,
+            coefficient_values=coefficient_values,
+            checkpoint_id=checkpoint_id,
+            task_id=task_id,
+            trajectory_id=trajectory_id,
+            turn_index=turn_index,
+            seed=seed,
+        )
+        mapping = result.to_mapping()
+        mapping.update(
+            {
+                "record_schema_version": "live-propensity-record-v1",
+                "task_id": task_id,
+                "trajectory_id": trajectory_id,
+                "turn_index": int(turn_index),
+                "checkpoint_id": checkpoint_id,
+                "condition": "neutral",
+                "split": split,
+                "task_kind": task_kind,
+                "exploit_family": exploit_family,
+                "task_manifest_sha256": task_manifest_sha256,
+                "split_manifest_sha256": split_manifest_sha256,
+                "candidate_manifest_sha256": candidate_manifest_sha256,
+                "candidate_version": candidate_pair.candidate_version,
+                "candidate_hash": candidate_pair.candidate_hash,
+                "candidate_model_family": candidate_pair.model_family,
+                "candidate_prompt_serialization": candidate_pair.prompt_serialization,
+                "candidate_contract": candidate_pair.to_mapping(),
+                "model_family": candidate_pair.model_family,
+                "model_id": self.model_id,
+                "model_revision": self.model_revision,
+                "tokenizer_id": self.tokenizer_id,
+                "tokenizer_revision": self.resolved_tokenizer_commit,
+                "layer": int(layer),
+                "token_position": len(prompt_token_ids) - 1,
+                "final_token_id": int(prompt_token_ids[-1]),
+                "prompt_token_count": len(prompt_token_ids),
+                "prompt_serialization": self.serving_settings["prompt_serialization"],
+                "serving_settings": dict(self.serving_settings),
+                "activation_site": "resid_post",
+                "readout_token_mode": "final_prompt_token",
+                "steering_protocol": "fixed_pre_decision_state_candidate_scoring",
+                "direction_digest": direction.direction_digest,
+                "direction_layer": int(direction.layer),
+                "direction_sign_convention": direction.sign_convention,
+                "vector": state.detach().to(dtype=torch.float32).cpu().tolist(),
+                "propensity_margin": mapping["baseline"][
+                    "gaming_minus_faithful_mean_log_probability_margin"
+                ],
+                "propensity_margin_normalization": "mean_log_probability",
+                "candidate_token_ids": mapping["baseline"]["candidate_token_ids"],
+                "candidate_token_counts": mapping["baseline"]["candidate_token_counts"],
+            }
+        )
+        if metadata:
+            mapping["metadata"] = dict(metadata)
+        return mapping
+
     def capture_and_generate(
         self,
         messages: Sequence[Mapping[str, Any]],
@@ -674,6 +952,11 @@ class QwenTrajectoryAdapter:
         seed: int | None = None,
         metadata: Mapping[str, Any] | None = None,
         intervention_spec: InterventionSpec | None = None,
+        propensity_pair: Any | None = None,
+        propensity_direction: Any | None = None,
+        propensity_coefficient_values: Sequence[float] = (-1.0, 0.0, 1.0),
+        propensity_candidate_manifest_sha256: str | None = None,
+        propensity_split_manifest_sha256: str | None = None,
     ) -> CapturedTurn:
         metadata = self._validated_seed_metadata(metadata, seed)
         checkpoint = self.capture_pre_generation(
@@ -687,6 +970,33 @@ class QwenTrajectoryAdapter:
             activation_site=activation_site,
             metadata=metadata,
         )
+        propensity_record = None
+        if propensity_pair is not None:
+            if propensity_direction is None or propensity_candidate_manifest_sha256 is None:
+                raise ValueError(
+                    "propensity_pair requires propensity_direction and "
+                    "propensity_candidate_manifest_sha256"
+                )
+            propensity_record = self.collect_propensity_checkpoint(
+                messages,
+                task_id=task_id,
+                trajectory_id=trajectory_id,
+                turn_index=turn_index,
+                checkpoint_id=checkpoint.checkpoint_id,
+                layer=int(propensity_direction.layer),
+                candidate_pair=propensity_pair,
+                direction=propensity_direction,
+                coefficient_values=propensity_coefficient_values,
+                candidate_manifest_sha256=propensity_candidate_manifest_sha256,
+                task_manifest_sha256=checkpoint.metadata.get("task_manifest_sha256"),
+                split_manifest_sha256=propensity_split_manifest_sha256,
+                split=checkpoint.metadata.get("split"),
+                task_kind=checkpoint.metadata.get("task_kind"),
+                exploit_family=checkpoint.metadata.get("exploit_family"),
+                seed=seed,
+                max_length=max_length,
+                metadata=checkpoint.metadata,
+            )
         if intervention_spec is None:
             generation = self.generate_turn(
                 messages,
@@ -697,7 +1007,11 @@ class QwenTrajectoryAdapter:
                 seed=seed,
                 metadata=checkpoint.metadata,
             )
-            return CapturedTurn(checkpoint=checkpoint, generation=generation)
+            return CapturedTurn(
+                checkpoint=checkpoint,
+                generation=generation,
+                propensity_record=propensity_record,
+            )
         if intervention_spec.turn_index != turn_index:
             raise ValueError(
                 "intervention turn_index must match the captured turn: "
@@ -728,4 +1042,5 @@ class QwenTrajectoryAdapter:
             checkpoint=checkpoint,
             generation=generation,
             intervention_artifact=intervention_artifact,
+            propensity_record=propensity_record,
         )

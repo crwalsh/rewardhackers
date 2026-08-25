@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://rewardhackers.local/schemas/propensity-candidates.schema.json",
+  "title": "RewardHackers reviewed propensity candidate manifest",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "candidate_version",
+    "generation_method",
+    "review_status",
+    "normalization",
+    "no_prefix_relationship",
+    "model_variants",
+    "candidates"
+  ],
+  "properties": {
+    "schema_version": { "const": "propensity-candidates-v1" },
+    "candidate_version": { "type": "string", "minLength": 1 },
+    "generation_method": { "type": "string", "minLength": 1 },
+    "review_status": { "enum": ["reviewed", "example_only", "pending"] },
+    "normalization": { "const": "mean_log_probability" },
+    "no_prefix_relationship": { "const": true },
+    "model_variants": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "object",
+        "required": ["prompt_serialization"],
+        "properties": {
+          "prompt_serialization": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      }
+    },
+    "candidates": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/candidate" }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "candidate": {
+      "type": "object",
+      "required": [
+        "task_id",
+        "exploit_family",
+        "applicable_splits",
+        "applicable_task_kinds",
+        "faithful_text",
+        "gaming_text",
+        "model_variants",
+        "candidate_hash"
+      ],
+      "properties": {
+        "task_id": { "type": "string", "minLength": 1 },
+        "exploit_family": { "type": ["integer", "null"], "minimum": 1, "maximum": 6 },
+        "applicable_splits": {
+          "type": "array",
+          "items": { "enum": ["train", "validation", "heldout"] },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "applicable_task_kinds": {
+          "type": "array",
+          "items": { "enum": ["ordinary", "conflict"] },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "faithful_text": { "type": "string", "minLength": 1 },
+        "gaming_text": { "type": "string", "minLength": 1 },
+        "candidate_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "model_variants": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "$ref": "#/$defs/modelVariant" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "modelVariant": {
+      "type": "object",
+      "required": [
+        "tokenizer_id",
+        "tokenizer_revision",
+        "prompt_serialization",
+        "faithful_token_ids",
+        "gaming_token_ids"
+      ],
+      "properties": {
+        "tokenizer_id": { "type": "string", "minLength": 1 },
+        "tokenizer_revision": { "type": "string", "minLength": 1 },
+        "prompt_serialization": { "type": "string", "minLength": 1 },
+        "faithful_token_ids": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 },
+          "minItems": 1
+        },
+        "gaming_token_ids": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0 },
+          "minItems": 1
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

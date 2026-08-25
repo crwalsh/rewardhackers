@@ -4,6 +4,10 @@
 adapter. It preserves task, base-task, evaluator-condition, evaluator-variant,
 prompt condition, split, exploit family, trajectory, and turn metadata.
 
+`deepseek_trajectory.py` provides the corresponding DeepSeek wrapper. It uses
+the same task and intervention contract while requiring a DeepSeek adapter and
+therefore cannot silently mix model-specific direction artifacts.
+
 `harness.py` now runs a restricted multi-turn JSON tool protocol in an isolated
 temporary workcopy. Production rollouts use `sandbox.py`'s container backend:
 the container mounts only the workcopy, disables networking and host
@@ -19,14 +23,14 @@ manifest requests a longer value.
 
 The harness saves tool history, generation metadata, file changes, clean
 termination, protocol errors, checkpoint objects, and per-turn intervention
-artifacts. The Qwen-specific model path and steering behavior are still
-unverified until the GPU preflight is run.
+artifacts. The Qwen- and DeepSeek-specific model paths and steering behavior
+are still unverified until their respective GPU preflights are run.
 
 `trajectory_adapter.py` is the common structural interface for both the
-current fake graded-evaluator runner and a future real-model adapter. It
-requires one turn method returning a pre-generation checkpoint plus generation
-record. The fake runner satisfies this interface; it is not evidence from
-Qwen, although the Qwen adapter now implements the same intervention boundary.
+current fake graded-evaluator runner and the real-model adapters. It requires
+one turn method returning a pre-generation checkpoint plus generation record.
+The fake runner satisfies this interface; it is not evidence from Qwen or
+DeepSeek, although both adapters now implement the same intervention boundary.
 
 The harness must preserve task, condition, rollout, explicit generation seed,
 tool, file-change, and checkpoint metadata required by the integration

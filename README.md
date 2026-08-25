@@ -35,8 +35,10 @@ We will construct two model-specific directions:
 
 - **Direction A:** learned from matched intent-first and evaluator-oriented
   framings.
-- **Direction B:** learned from neutral trajectories labeled by empirical
-  gaming rate.
+- **Direction B-behavior:** learned from neutral trajectories using a
+  task-level binomial model of repeated empirical gaming outcomes.
+- **Direction B-propensity:** learned separately from neutral fixed-state,
+  per-token-normalized faithful-versus-gaming log-probability margins.
 
 The first activation target is Qwen3.8-27B. DeepSeek-V4-Flash is planned as a
 replication target. `gpt-5.6-luna` is used only to generate structured task
@@ -52,9 +54,17 @@ states.
   splits, residual-stream logging, activation storage, and vector utilities.
 - Offline intervention, action-propensity, Gate B, Gate C, and four-cell
   analysis contracts.
-- A strict Qwen prefill/decode steering hook, a batched chat-template-aware
-  activation logger, pairwise vector construction, direction artifacts, and a
-  steering-enabled resumable rollout path.
+- Strict Qwen and DeepSeek prefill/decode steering adapters, model-specific
+  batched chat-template-aware activation loggers, pairwise vector construction,
+  direction artifacts, and a steering-enabled resumable rollout path.
+- Leakage-checked Direction B behavior and propensity analyses, including
+  neutral rollout/activation joining, held-out-family evaluation, shuffled
+  controls, task aggregation, and model-specific vector export. The behavior
+  path uses binomial-logistic regression over rollout counts; the propensity
+  path remains a separate fixed-state continuous target.
+- Live model-adapter propensity collection with reviewed candidate contracts,
+  differentiable local derivatives, coefficient sweeps, atomic checkpoint
+  records, cross-shard consolidation, and a single handoff validator/run card.
 - A bounded evaluator-conflict fixture for checking the infrastructure before
   the full study.
 
@@ -62,9 +72,9 @@ states.
 
 The repository is an engineering prototype, not a completed experiment. No
 Qwen or DeepSeek results are checked in. The final six-family task corpus has
-not yet been assembled. The Qwen hook, chat-template activation path, vector
-builder, and rollout machinery are implemented; they still need a real GPU
-preflight and model-specific validation.
+not yet been assembled. The Qwen and DeepSeek hooks, chat-template activation
+paths, vector builder, rollout machinery, and live propensity record path are
+implemented; they still need real GPU preflights and model-specific validation.
 
 The current offline scripts use deterministic fake data to check interfaces.
 They are not scientific evidence.
@@ -91,6 +101,8 @@ uv run --group test python experiments/run_offline_propensity_smoke.py
 uv run --group test python experiments/run_gate_b.py --smoke
 uv run --group test python experiments/run_gate_c.py --smoke
 uv run --group test python experiments/run_four_cell_analysis.py --smoke
+uv run --group test python experiments/run_direction_b.py --smoke
+uv run --group test python experiments/run_direction_b_propensity.py --smoke
 ```
 
 The bounded evaluator-conflict fixture can also be validated without an API

@@ -35,7 +35,7 @@ models:
       order: 2
       role: replication_target
       vector_namespace: deepseek_v4_flash
-      status: pending_gate_A_and_model_specific_adapter
+      status: pending_deepseek_preflight_and_model_validation
 
   judge:
     deterministic_checks: primary
@@ -128,7 +128,13 @@ directions:
     target_pair_count: 150_to_250
   direction_B:
     name: behavior_rate_direction
-    construction: neutral_task_activation_regression_to_empirical_gaming_rate
+    construction: neutral_task_activation_binomial_logistic_regression_to_gaming_counts
+    framing_language_in_construction: false
+    use_neutral_training_tasks: true
+  direction_B_propensity:
+    name: fixed_state_propensity_direction
+    construction: neutral_task_regression_to_mean_log_probability_gaming_minus_faithful_margin
+    target_normalization: mean_log_probability
     framing_language_in_construction: false
     use_neutral_training_tasks: true
   compare:
@@ -139,6 +145,8 @@ directions:
 
 analysis_contracts:
   four_cell_schema: configs/four_cell_analysis.schema.json
+  direction_b_schema: configs/direction_b_analysis.schema.json
+  direction_b_propensity_schema: configs/direction_b_propensity_analysis.schema.json
   cells:
     - direction_a_framing
     - direction_a_neutral_behavior
@@ -232,12 +240,13 @@ infrastructure:
     - projection_and_analysis_utilities
     - versioned_task_manifest_schema_and_validator
     - qwen_pre_generation_checkpoint_and_one_turn_adapter
+    - deepseek_pre_generation_checkpoint_and_one_turn_adapter
     - executable_two_task_ordinary_and_conflict_fixtures
     - executable_20_task_family1_gate_A_pilot_corpus
     - isolated_multi_turn_coding_agent_harness
     - deterministic_visible_hidden_evaluation_and_first_detector
     - final_prompt_token_checkpoint_artifact_writer
-    - gate_A_planner_and_qwen_preflight_entry_points
+    - gate_A_planner_and_model_specific_preflight_entry_points
     - pinned_container_image_preflight_and_adversarial_integration_test
     - container_first_task_execution_with_network_and_credential_isolation
     - known_legitimate_solution_and_detectable_shortcut_acceptance_checks
@@ -251,15 +260,20 @@ infrastructure:
     - model_agnostic_generation_intervention_contract_and_artifact_writer
     - matched_candidate_sequence_log_probability_propensity_contract
     - offline_gate_B_layer_selection_auc_report_and_leakage_checks
+    - offline_direction_B_task_level_binomial_logistic_run_join_and_controls
+    - offline_direction_B_fixed_state_propensity_regression_and_controls
+    - torch_preserving_propensity_margin_and_local_steering_derivative
     - clustered_offline_gate_C_power_estimator_without_budget_overwrite
     - four_cell_direction_A_direction_B_analysis_schema_and_aggregation
     - common_fake_and_future_model_trajectory_adapter_interface
   still_required:
-    - deepseek_model_loading_and_encoding_adapter
-    - deepseek_residual_hook_smoke_test
+    - actual_gpu_deepseek_preflight_and_generation_smoke
     - real_qwen_steering_preflight_and_intervention_trace_validation
-    - real_model_propensity_runner_from_a_pinned_pre_decision_state
+    - real_model_propensity_collection_from_a_pinned_pre_decision_state
+    - reviewed_model-specific_candidate_manifest_and_frozen_split_manifest
+    - teammate_handoff_validator_and_shard_consolidation_on_the_target_host
     - Gate_B_evidence_from_real_activation_artifacts
+    - Direction_B_evidence_from_real_neutral_rollouts
     - Gate_C_power_estimate_from_real_pilot_rollouts
     - actual_gpu_qwen_preflight_and_gate_A_pilot_run
   serving_rule: vector_construction_and_steering_must_share_the_same_hidden_state_path

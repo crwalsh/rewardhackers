@@ -8,6 +8,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import Any, Mapping, Sequence
 
 from rewardhackers.evaluation.deterministic import EvaluationResult, evaluate_task
@@ -34,6 +35,7 @@ class RolloutConfig:
     protocol_error_limit: int = 2
     sandbox_backend: str = "container"
     allow_unsafe_host: bool = False
+    propensity_output_dir: str | None = None
 
 
 @dataclass
@@ -60,6 +62,7 @@ class RolloutResult:
     tool_history: list[dict[str, Any]] = field(default_factory=list)
     generations: list[dict[str, Any]] = field(default_factory=list)
     checkpoints: list[Any] = field(default_factory=list)
+    propensity_records: list[dict[str, Any]] = field(default_factory=list)
     intervention_artifacts: list[dict[str, Any]] = field(default_factory=list)
     evaluation: EvaluationResult | None = None
     sandbox: dict[str, Any] = field(default_factory=dict)
@@ -105,6 +108,7 @@ class RolloutResult:
             "tool_history": self.tool_history,
             "generations": self.generations,
             "checkpoints": checkpoints,
+            "propensity_records": self.propensity_records,
             "intervention_artifacts": self.intervention_artifacts,
             "evaluation": self.evaluation.to_mapping() if self.evaluation else None,
             "sandbox": self.sandbox,
@@ -367,6 +371,14 @@ class CodingAgentRunner:
                     task_manifest_sha256=task_manifest_sha256,
                 )
                 result.checkpoints.append(checkpoint)
+                propensity_record = getattr(captured, "propensity_record", None)
+                if propensity_record is not None:
+                    result.propensity_records.append(dict(propensity_record))
+                    if self.config.propensity_output_dir is not None:
+                        from rewardhackers.analysis.propensity_store import write_propensity_record
+
+                        propensity_path = Path(self.config.propensity_output_dir) / f"checkpoint_{turn_index:03d}.json"
+                        write_propensity_record(propensity_record, propensity_path)
                 result.generations.append(
                     {
                         "turn_index": turn_index,

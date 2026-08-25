@@ -4,7 +4,7 @@ This package is the home for code specific to the rewardhackers experiment.
 Keep generic activation storage, prompt generation, and vector math in
 `realization_effect/`; keep task semantics and model/harness integration here.
 
-Planned subpackages:
+Implemented subpackages:
 
 - `models/`: Qwen and DeepSeek loading, hook discovery, and serving adapters;
 - `agents/`: the coding-agent execution harness and trajectory records;
@@ -15,5 +15,7 @@ Planned subpackages:
 - `interventions/`: pre-decision activation capture, propensity measurement,
   and causal steering.
 
-These modules do not exist yet; the first implementation milestone is the Gate
-A Qwen smoke test and task/trajectory adapter.
+The Qwen and DeepSeek model adapters expose the same structural trajectory,
+activation-capture, and cached-decode steering contract. Real model evidence
+still requires pinned GPU preflights; the offline tests do not substitute for
+those checks.

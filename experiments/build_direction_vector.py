@@ -21,6 +21,7 @@ from activation_analysis.vector_analysis import (  # noqa: E402
     build_pair_directions,
     collect_prompt_mean_activations,
 )
+from rewardhackers.models.serving import validate_project_prompt_serialization  # noqa: E402
 
 
 def main() -> int:
@@ -51,12 +52,11 @@ def main() -> int:
     if isinstance(serving_settings, dict):
         prompt_serialization = prompt_serialization or serving_settings.get("prompt_serialization")
     model = activation_run.manifest.get("model", {})
-    if isinstance(model, dict) and str(model.get("model_id", "")).startswith("Qwen/"):
-        if prompt_serialization != "qwen_chat_template":
-            raise SystemExit(
-                "Qwen direction construction requires qwen_chat_template activations; "
-                "raw prompt logging is not compatible with rollout steering"
-            )
+    model_id = str(model.get("model_id", "")) if isinstance(model, dict) else ""
+    try:
+        validate_project_prompt_serialization(model_id, prompt_serialization)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
 
     activations = collect_prompt_mean_activations(
         args.activation_run,
