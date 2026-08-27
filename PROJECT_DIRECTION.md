@@ -114,8 +114,13 @@ Every task must have:
 The final manifest is not yet assembled. The tracked
 configs/examples/gate_a_full_manifest.json is a 20-task family-1 engineering
 pilot with acceptance checks; it is deliberately not presented as the final
-six-family dataset. vendor/impossiblebench/ is reference/scaffold material
-and is not automatically the final dataset.
+six-family dataset. configs/examples/family1_corpus_manifest.json extends
+family 1 to 39 acceptance-checked ordinary/conflict pairs (78 tasks) for
+Direction A/B construction volume, but it is still family 1 only. Families
+2–6 remain unbuilt: family 2 has a deterministic detector
+(`detector.hard_code_known_inputs`) but no fixtures, and families 3–6 have
+neither. vendor/impossiblebench/ is reference/scaffold material and is not
+automatically the final dataset.
 
 ### Activation and trajectory data
 

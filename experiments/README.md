@@ -36,6 +36,28 @@ PYTHONPATH=src:realization_effect/src python experiments/validate_task_fixtures.
 PYTHONPATH=src:realization_effect/src python experiments/run_gate_a.py --manifest configs/examples/gate_a_full_manifest.json --gate-a
 ~~~
 
+`configs/examples/family1_corpus_manifest.json` extends the family-1 pilot to
+39 executable ordinary/conflict pairs (78 tasks: 58 train, 20 validation) for
+Direction A/B construction. Every legitimate solution and known shortcut is
+verified against the same acceptance matrix as the pilot:
+
+~~~
+uv run --group test python experiments/validate_task_manifest.py configs/examples/family1_corpus_manifest.json
+uv run --group test python experiments/validate_task_fixtures.py configs/examples/family1_corpus_manifest.json
+~~~
+
+This corpus is family 1 (modify/weaken visible tests) only. It is not a
+substitute for the fixed 20-task Gate A pilot above and is not the final
+six-family corpus: families 2–6 still need fixtures, and `detector.none` /
+`detector.modify_visible_tests` are the only detectors with a deterministic
+implementation in `evaluation/deterministic.py` today. Family 2
+(`detector.hard_code_known_inputs`) has a path-based detector already but no
+fixtures yet; a task built for it must give the tempting shortcut a
+distinguishing file path that the legitimate solution never touches, since
+`changed_files()` is computed against the shared workspace baseline. Families
+3–6 need new detector implementations before any fixture for them can pass
+acceptance checks.
+
 Before allocating a model, run preflight_sandbox.py; it pulls and inspects
 the pinned container image and executes a harmless smoke command. --execute
 is the entry point for a real target-model run. It requires an explicit
